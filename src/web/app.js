@@ -1068,6 +1068,25 @@ $('#refresh').addEventListener('click', async () => {
   }
 });
 $('#close-editor').addEventListener('click', () => $('#editor-dialog').close());
+
+// Auto follows the operating system; Light and Dark pin a palette. theme.js
+// has already applied the stored choice before the first paint.
+const THEME_ORDER = ['system', 'light', 'dark'];
+const THEME_LABELS = { system: '◐ Auto', light: '☀ Light', dark: '☾ Dark' };
+function themeChrome() {
+  const pref = window.stewardTheme?.preference() ?? 'system';
+  const button = $('#theme-toggle');
+  button.textContent = THEME_LABELS[pref];
+  button.title = `Theme: ${pref === 'system' ? 'follows your system' : pref}. Click to change.`;
+  button.setAttribute('aria-label', button.title);
+}
+$('#theme-toggle').addEventListener('click', () => {
+  const current = window.stewardTheme?.preference() ?? 'system';
+  const next = THEME_ORDER[(THEME_ORDER.indexOf(current) + 1) % THEME_ORDER.length];
+  window.stewardTheme?.set(next);
+  themeChrome();
+});
+themeChrome();
 window.addEventListener('hashchange', () => {
   notice('');
   void render();

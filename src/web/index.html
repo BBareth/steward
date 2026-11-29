@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#153e35" />
     <title>Steward · Server control</title>
+    <script src="/assets/theme.js"></script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/assets/style.css" />
     <script src="/assets/app.js" type="module"></script>
@@ -47,7 +48,9 @@
             >Workspace <span aria-hidden="true">/</span> <strong id="breadcrumb">Overview</strong></span
           >
           <div class="topbar-actions">
-            <span id="identity" class="small"></span><button id="refresh" class="quiet">↻ Refresh</button>
+            <span id="identity" class="small"></span
+            ><button id="theme-toggle" class="quiet theme-toggle" type="button">◐ Auto</button
+            ><button id="refresh" class="quiet">↻ Refresh</button>
           </div>
         </header>
         <main id="main" tabindex="-1">

@@ -159,6 +159,8 @@ dashboard exactly as they do to MCP.
 - Blueprints: export, edit, validate, plan, review, apply and verify. Expired or
   stale plans are rejected by the same service used by MCP.
 - Activity: the existing operation journal and tool-call history.
+- Light and dark themes. It follows your system by default; the toggle in the
+  top bar pins Light or Dark for that browser.
 
 Anyone who can reach the port can use the dashboard with everything the bot is
 allowed to do, so keep `STEWARD_BIND_ADDRESS` on `127.0.0.1` (the default)

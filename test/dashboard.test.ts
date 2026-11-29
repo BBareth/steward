@@ -44,7 +44,7 @@ test('dashboard loads without sign-in, with a strict CSP and no inline scripts',
   const source = await html.text();
   expect(source).toContain('<title>Steward · Server control</title>');
   expect(source).not.toContain('token');
-  for (const path of ['/assets/app.js', '/assets/style.css', '/favicon.svg'])
+  for (const path of ['/assets/app.js', '/assets/theme.js', '/assets/style.css', '/favicon.svg'])
     expect((await fetch(base + path)).status).toBe(200);
   expect((await fetch(base + '/api/tools')).status).toBe(200);
   // The MCP endpoint keeps its bearer token for AI clients.

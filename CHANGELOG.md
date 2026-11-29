@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+### Added
+- Dark mode for the web dashboard. It follows the operating system's light or
+  dark setting by default, and a toggle in the top bar (Auto, Light, Dark) pins
+  either one for that browser. The choice is applied before the page first
+  paints, so there is no flash of the wrong theme.
+
+### Changed
+- Every dashboard colour is now a CSS custom property in `style.css`, with one
+  block per theme, so a restyle is a change to the tokens rather than to rules
+  across the file. A few near-identical greys in the light theme were merged.
+
 ## [0.3.0] - 2026-10-28
 
 The dashboard no longer has a sign-in. If you publish the port beyond
@@ -172,7 +185,8 @@ First release, published as `ghcr.io/bbareth/steward:0.1.0`.
   the newest release only), and how to update a deployment that is a plain
   copy of the source.
 
-[Unreleased]: https://github.com/BBareth/steward/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/BBareth/steward/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/BBareth/steward/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BBareth/steward/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BBareth/steward/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BBareth/steward/releases/tag/v0.1.0

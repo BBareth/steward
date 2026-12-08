@@ -70,7 +70,7 @@ The built-in [web dashboard](#web-dashboard), running against a real server:
 | --- | --- |
 | ![Role inventory with hierarchy, access and blueprint keys](./docs/screenshots/roles.png) | ![Channel inventory with type, access and blueprint keys](./docs/screenshots/channels.png) |
 | **Blueprints** | **AI request inbox** |
-| ![Blueprint editor with the current server exported as YAML](./docs/screenshots/blueprints.png) | ![AI request inbox for queuing requests to a connected agent](./docs/screenshots/inbox.png) |
+| ![Blueprint editor with an exported server and its dry-run plan: counts, blocked steps and each planned step](./docs/screenshots/blueprints.png) | ![AI request inbox for queuing requests to a connected agent](./docs/screenshots/inbox.png) |
 
 ## Quick start
 

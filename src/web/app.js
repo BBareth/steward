@@ -38,6 +38,11 @@ function button(text, action, className = 'secondary') {
   node.addEventListener('click', () => Promise.resolve().then(action).catch(showError));
   return node;
 }
+function labelled(node, label) {
+  node.setAttribute('aria-label', label);
+  node.title = label;
+  return node;
+}
 function badge(text, kind = '') {
   return el('span', `badge ${kind}`, text);
 }
@@ -49,6 +54,19 @@ function rawText(value) {
 }
 function output(value) {
   return el('pre', '', typeof value === 'string' ? value : pretty(value));
+}
+/** Raw JSON stays available for inspection, folded away under the readable view. */
+function rawOutput(value, label = 'Raw JSON response') {
+  const node = el('details', 'raw-output');
+  node.append(el('summary', 'small muted', label), output(value));
+  return node;
+}
+function timeCell(iso) {
+  if (!iso) return '—';
+  const node = el('time', '', new Date(iso).toLocaleString());
+  node.dateTime = iso;
+  node.title = iso;
+  return node;
 }
 function notice(text, error = false) {
   const node = $('#notice');
@@ -193,15 +211,18 @@ function serverRow(guild) {
   if (!guild.configured) actions.append(badge('Not configured', 'warn'));
   if (guild.manageable && guild.bot_present)
     actions.append(
-      button(
-        '↗',
-        async () => {
-          state.guild = guild.id;
-          $('#guild').value = guild.id;
-          location.hash = 'roles';
-          await render();
-        },
-        'quiet',
+      labelled(
+        button(
+          '↗',
+          async () => {
+            state.guild = guild.id;
+            $('#guild').value = guild.id;
+            location.hash = 'roles';
+            await render();
+          },
+          'quiet',
+        ),
+        `Open roles for ${guild.name}`,
       ),
     );
   node.append(avatar, text, actions);
@@ -398,7 +419,10 @@ async function resourcesView(kind) {
           roles && !entry.manageable_by_bot ? 'warn' : '',
         ),
         entry.key ?? '—',
-        button('Inspect →', () => inspectResource(roles ? 'role' : 'channel', entry), 'quiet'),
+        labelled(
+          button('Inspect →', () => inspectResource(roles ? 'role' : 'channel', entry), 'quiet'),
+          `Inspect ${entry.name}`,
+        ),
       ];
     },
     scope(createName)
@@ -453,8 +477,11 @@ async function inspectResource(kind, entry) {
     actions.append(
       button(
         'Delete',
+        // Never prefill confirm_name: typing the name is the confirmation.
         () =>
-          openTool(`delete_${kind}`, selectedArgs({ [`${kind}_id`]: entry.id, confirm_name: entry.name })),
+          openTool(`delete_${kind}`, selectedArgs({ [`${kind}_id`]: entry.id }), {
+            confirm_name: `Type “${entry.name}” to confirm. Deletion is permanent.`,
+          }),
         'quiet error',
       ),
     );
@@ -507,6 +534,7 @@ async function settingsView() {
   );
   const tabs = el('div', 'tabs');
   const result = el('div');
+  let latest = 0;
   const sections = [
     ['Full setup', 'get_server_setup'],
     ['Expressions', 'list_expressions'],
@@ -525,14 +553,18 @@ async function settingsView() {
         button(
           label,
           async () => {
-            for (const b of tabs.children) b.classList.remove('active');
-            const b = [...tabs.children].find((node) => node.textContent === label);
-            b.classList.add('active');
+            const request = ++latest;
+            for (const b of tabs.children) {
+              const active = b.textContent === label;
+              b.classList.toggle('active', active);
+              b.setAttribute('aria-pressed', String(active));
+            }
             result.replaceChildren(loading());
             try {
-              result.replaceChildren(output(await call(name, selectedArgs())));
+              const data = await call(name, selectedArgs());
+              if (request === latest) result.replaceChildren(output(data));
             } catch (error) {
-              result.replaceChildren(el('p', 'error', error.message));
+              if (request === latest) result.replaceChildren(el('p', 'error', error.message));
             }
           },
           'secondary',
@@ -574,7 +606,7 @@ function schemaType(schema) {
 function fieldLabel(name) {
   return name.replaceAll('_', ' ').replace(/^./, (v) => v.toUpperCase());
 }
-function toolForm(def, initial = {}) {
+function toolForm(def, initial = {}, hints = {}) {
   const root = el('div');
   root.append(
     el('p', 'tool-description', def.description),
@@ -640,6 +672,7 @@ function toolForm(def, initial = {}) {
       input.readOnly = true;
     }
     wrap.append(label, input);
+    if (hints[name]) wrap.append(el('p', 'small field-hint', hints[name]));
     if (schema.description) wrap.append(el('p', 'small', schema.description));
     fields.append(wrap);
     controls.set(name, {
@@ -766,11 +799,11 @@ function review(def, args) {
     dialog.showModal();
   });
 }
-function openTool(name, args = selectedArgs()) {
+function openTool(name, args = selectedArgs(), hints = {}) {
   const def = tool(name);
   if (!def) throw new Error('This operation is not available in the current server mode.');
   $('#editor-title').textContent = def.title;
-  $('#editor-body').replaceChildren(toolForm(def, args));
+  $('#editor-body').replaceChildren(toolForm(def, args, hints));
   showEditor();
 }
 function operationsView() {
@@ -816,6 +849,86 @@ function operationsView() {
   root.body.append(layout);
   return root.node;
 }
+/** One readable blueprint result: verdict, counts, called-out problems, one row per step, raw JSON folded. */
+function report({
+  heading,
+  verdict,
+  kind = '',
+  counts = [],
+  callouts = [],
+  steps = [],
+  more = 0,
+  next,
+  raw,
+}) {
+  const node = el('section', 'report');
+  const head = el('div', 'report-head');
+  head.append(el('h3', '', heading));
+  if (verdict) head.append(badge(verdict, kind));
+  node.append(head);
+  const shown = counts.filter(([, n]) => n > 0);
+  if (shown.length) {
+    const row = el('div', 'report-counts');
+    for (const [label, n, k = ''] of shown) row.append(badge(`${n} ${label}`, k));
+    node.append(row);
+  }
+  for (const { title, items, kind: tone = 'warn' } of callouts) {
+    if (!items?.length) continue;
+    const box = el('div', `report-callout ${tone}`);
+    const list = el('ul');
+    for (const item of items) list.append(el('li', '', item));
+    box.append(el('strong', '', title), list);
+    node.append(box);
+  }
+  if (steps.length) {
+    const list = el('ol', 'plan-steps');
+    for (const line of steps) {
+      // Lines come from the summary view: "<id> <summary>[ [destructive]][ [BLOCKED: reason]]".
+      const [, id, text, destructive, blocked] =
+        /^(\S+) (.*?)( \[destructive\])?(?: \[BLOCKED: (.*)\])?$/s.exec(line) ?? [null, '', line];
+      const row = el('li', `plan-step${blocked ? ' blocked' : destructive ? ' destructive' : ''}`);
+      row.append(el('span', 'plan-step-id mono', id), el('span', 'plan-step-text', text));
+      if (destructive) row.append(badge('Deletes', 'bad'));
+      if (blocked) row.append(badge('Blocked', 'warn'), el('span', 'plan-step-reason', blocked));
+      list.append(row);
+    }
+    node.append(list);
+    if (more) node.append(el('p', 'small muted', `${more} more steps are in the raw response.`));
+  }
+  if (next) node.append(el('p', 'small muted report-next', next));
+  if (raw !== undefined) node.append(rawOutput(raw));
+  return node;
+}
+function planReport(data) {
+  const s = data.summary ?? {};
+  const nothing = !data.steps?.length;
+  return report({
+    heading: 'Dry-run plan',
+    verdict: nothing ? 'No changes' : data.blocked?.length ? 'Blocked steps' : 'Ready to apply',
+    kind: data.blocked?.length ? 'warn' : '',
+    counts: [
+      ['to create', s.create],
+      ['to update', s.update],
+      ['to reorder', s.reorder],
+      ['other', s.other],
+      ['to delete', s.delete, 'bad'],
+      ['blocked', s.blocked, 'warn'],
+      ['unchanged', s.unchanged],
+    ],
+    callouts: [
+      {
+        title: 'Blocked: these steps will not run until fixed',
+        items: data.blocked?.map((b) => `${b.step} ${b.summary}: ${b.reason}`),
+      },
+      { title: 'Not supported', items: data.unsupported?.map((u) => u.message) },
+      { title: 'Warnings', items: data.warnings, kind: 'note' },
+    ],
+    steps: data.steps ?? [],
+    more: data.more_steps,
+    next: data.next,
+    raw: data,
+  });
+}
 function blueprintsView() {
   requireGuild();
   const guild = state.guild;
@@ -824,41 +937,68 @@ function blueprintsView() {
   editor.setAttribute('aria-label', 'Blueprint YAML or JSON');
   editor.value = 'version: 1\n';
   let plan = null;
+  let applied = false;
   const results = el('div', 'output');
+  results.setAttribute('aria-live', 'polite');
+  const show = (node) => results.replaceChildren(node);
   const actions = el('div', 'actions');
   // A plan belongs to the exact text it was made from. Editing the draft, or a
   // reply that arrives after the draft changed, never leaves Apply armed.
   const planIsCurrent = () => plan !== null && plan.source === editor.value;
+  const stale = () => new Error('The blueprint changed since it was planned. Create a new plan.');
   const apply = button('Apply reviewed plan', async () => {
-    if (!planIsCurrent()) throw new Error('The blueprint changed since it was planned. Create a new plan.');
+    if (!planIsCurrent()) throw stale();
     const { hash } = await call('validate_blueprint', { blueprint: editor.value });
-    if (!hash || hash !== plan.data.blueprint?.hash)
-      throw new Error('The blueprint changed since it was planned. Create a new plan.');
+    if (!hash || hash !== plan.data.blueprint?.hash) throw stale();
     const args = { guild_id: guild, plan_id: plan.data.plan_id, blueprint_hash: hash };
     if (!(await review(tool('apply_plan'), args))) return;
-    if (!planIsCurrent()) throw new Error('The blueprint changed since it was planned. Create a new plan.');
+    if (!planIsCurrent()) throw stale();
     for (const b of actions.querySelectorAll('button')) b.disabled = true;
     editor.disabled = true;
+    const applyReport = (data) =>
+      report({
+        heading: 'Apply result',
+        verdict: data.status,
+        kind: data.status === 'applied' || data.status === 'running' ? '' : 'warn',
+        counts: Object.entries(data.counts ?? {}).map(([status, n]) => [
+          status.replace('_', ' '),
+          n,
+          ['succeeded', 'recovered', 'noop'].includes(status) ? '' : 'warn',
+        ]),
+        callouts: [
+          {
+            title: 'Did not take effect',
+            items: data.problems?.map(
+              (p) => `${p.step} ${p.summary}: ${p.status}${p.error ? `, ${p.error}` : ''}`,
+            ),
+          },
+          { title: 'Notes', items: data.notes, kind: 'note' },
+        ],
+        next: data.next,
+        raw: data,
+      });
     try {
       let data = await call('apply_plan', args, true);
-      results.replaceChildren(output(data));
+      show(applyReport(data));
       while (data.status === 'running' && editor.isConnected) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         data = await call('get_apply_status', { plan_id: args.plan_id });
-        results.replaceChildren(output(data));
+        show(applyReport(data));
       }
       plan = null;
-      notice('Apply finished. Use Verify to compare the result with your blueprint.');
+      applied = true;
+      if (data.status === 'applied')
+        notice('Apply finished. Use Verify to compare the result with your blueprint.');
+      else
+        notice(
+          `Apply ended as “${data.status}”: not everything took effect. Review the problems, then plan again.`,
+          true,
+        );
     } finally {
       editor.disabled = false;
       for (const b of actions.querySelectorAll('button')) b.disabled = false;
-      apply.disabled = true;
+      update();
     }
-  });
-  apply.disabled = true;
-  editor.addEventListener('input', () => {
-    plan = null;
-    apply.disabled = true;
   });
   const perform = (label, fn) =>
     button(label, async () => {
@@ -867,13 +1007,56 @@ function blueprintsView() {
         await fn();
       } finally {
         for (const b of actions.querySelectorAll('button')) b.disabled = false;
-        apply.disabled =
-          !planIsCurrent() ||
-          !scope('apply_plan') ||
-          plan.data.blocked?.length > 0 ||
-          !plan.data.steps?.length;
+        update();
       }
     });
+  const planButton = perform('Create dry-run plan', async () => {
+    const source = editor.value;
+    const data = await call('plan_blueprint', { guild_id: guild, blueprint: source });
+    if (editor.value !== source) {
+      plan = null;
+      notice('The blueprint changed while it was being planned. Create a new plan for the current draft.');
+      return;
+    }
+    plan = { source, data };
+    applied = false;
+    show(planReport(data));
+  });
+  const verifyButton = perform('Verify', async () => {
+    const data = await call('verify_blueprint', { guild_id: guild, blueprint: editor.value });
+    show(
+      report({
+        heading: 'Verify',
+        verdict: data.in_sync ? 'In sync' : 'Differences found',
+        kind: data.in_sync ? '' : 'warn',
+        callouts: [
+          { title: 'Not supported', items: data.unsupported?.map((u) => u.message) },
+          { title: 'Warnings', items: data.warnings, kind: 'note' },
+        ],
+        steps: data.differences ?? [],
+        raw: data,
+      }),
+    );
+  });
+  // One clear next step per stage: plan, then apply the reviewed plan, then verify.
+  function update() {
+    const ready =
+      planIsCurrent() && scope('apply_plan') && !plan.data.blocked?.length && plan.data.steps?.length > 0;
+    apply.disabled = !ready;
+    apply.title = ready
+      ? ''
+      : planIsCurrent() && plan.data.blocked?.length
+        ? 'Blocked steps must be fixed and planned again before applying.'
+        : 'Create a dry-run plan with changes to enable apply.';
+    apply.className = ready ? (plan.data.destructive_steps > 0 ? 'primary danger' : 'primary') : 'secondary';
+    planButton.className = ready || applied ? 'secondary' : 'primary';
+    verifyButton.className = applied && !ready ? 'primary' : 'secondary';
+  }
+  editor.addEventListener('input', () => {
+    plan = null;
+    applied = false;
+    update();
+  });
   actions.append(
     perform('Export current server', async () => {
       const data = await call('export_blueprint', {
@@ -883,34 +1066,35 @@ function blueprintsView() {
       });
       editor.value = data.blueprint;
       plan = null;
-      results.replaceChildren(
-        output({
-          notes: data.notes,
-          message: 'Exported without changing mappings. Edit this blueprint, then plan it.',
+      applied = false;
+      show(
+        report({
+          heading: 'Exported',
+          callouts: [{ title: 'Notes', items: data.notes, kind: 'note' }],
+          next: 'Exported without changing mappings. Edit this blueprint, then plan it.',
         }),
       );
     }),
-    perform('Validate', async () =>
-      results.replaceChildren(output(await call('validate_blueprint', { blueprint: editor.value }))),
-    ),
-    perform('Create dry-run plan', async () => {
-      const source = editor.value;
-      const data = await call('plan_blueprint', { guild_id: guild, blueprint: source });
-      if (editor.value !== source) {
-        plan = null;
-        notice('The blueprint changed while it was being planned. Create a new plan for the current draft.');
-        return;
-      }
-      plan = { source, data };
-      results.replaceChildren(output(data));
+    perform('Validate', async () => {
+      const data = await call('validate_blueprint', { blueprint: editor.value });
+      show(
+        report({
+          heading: 'Validation',
+          verdict: data.valid ? 'Valid' : 'Not valid',
+          kind: data.valid ? '' : 'bad',
+          callouts: [
+            { title: 'Errors', items: data.errors?.map((e) => `${e.path}: ${e.message}`), kind: 'bad' },
+            { title: 'Warnings', items: data.warnings?.map((w) => `${w.path}: ${w.message}`), kind: 'note' },
+          ],
+          raw: data,
+        }),
+      );
     }),
+    planButton,
     apply,
-    perform('Verify', async () =>
-      results.replaceChildren(
-        output(await call('verify_blueprint', { guild_id: guild, blueprint: editor.value })),
-      ),
-    ),
+    verifyButton,
   );
+  update();
   root.body.append(
     editor,
     el(
@@ -999,7 +1183,7 @@ async function activityView() {
   const data = await call('list_history', selectedArgs({ limit: 100 }));
   const root = panel(
     'Operation history',
-    'Most recent journal entries. Tool call history is also available below.',
+    'Most recent journal entries, newest first. Tool call history is available below.',
   );
   root.body.className = '';
   if (!data.items?.length)
@@ -1007,19 +1191,24 @@ async function activityView() {
   else
     root.body.append(
       table(
-        ['Operation', 'Action', 'Status', 'Started'],
-        data.items.map((item) => [
-          item.summary ?? item.id,
-          item.action ?? item.tool,
-          badge(item.status, ['succeeded', 'noop', 'recovered'].includes(item.status) ? '' : 'warn'),
-          item.started_at ?? item.created_at,
-        ]),
+        ['Operation', 'Action', 'Client', 'Status', 'Started'],
+        data.items.map((item) => {
+          const label = el('div');
+          label.append(el('div', '', item.summary ?? item.op_id), el('div', 'small mono', item.op_id));
+          return [
+            label,
+            item.action ?? item.tool,
+            item.client ?? '—',
+            badge(item.status, ['succeeded', 'noop', 'recovered'].includes(item.status) ? '' : 'warn'),
+            timeCell(item.at),
+          ];
+        }),
       ),
     );
   const details = el('div', 'panel-body');
   details.append(
     button('Inspect tool call history', () => openTool('list_history', selectedArgs({ kind: 'tool_calls' }))),
-    output(data),
+    rawOutput(data),
   );
   root.body.append(details);
   return root.node;
@@ -1090,7 +1279,8 @@ function themeChrome() {
   const pref = window.stewardTheme?.preference() ?? 'system';
   const button = $('#theme-toggle');
   button.textContent = THEME_LABELS[pref];
-  button.title = `Theme: ${pref === 'system' ? 'follows your system' : pref}. Click to change.`;
+  const name = THEME_LABELS[pref].slice(2);
+  button.title = `Theme: ${name}${pref === 'system' ? ' (follows your system)' : ''}. Click to change.`;
   button.setAttribute('aria-label', button.title);
 }
 $('#theme-toggle').addEventListener('click', () => {
@@ -1111,9 +1301,13 @@ setInterval(async () => {
     state.status = status;
     state.health = health;
     healthChrome();
+    // Only repaint the overview the user is still looking at: a navigation or
+    // refresh that started meanwhile owns #content now.
+    const generation = state.generation;
     if (state.view === 'overview') {
       const content = await overviewView();
-      if (state.view === 'overview') $('#content').replaceChildren(content);
+      if (generation === state.generation && state.view === 'overview')
+        $('#content').replaceChildren(content);
     }
   } catch (error) {
     showError(error);

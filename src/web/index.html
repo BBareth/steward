@@ -73,7 +73,7 @@
         </main>
       </div>
     </div>
-    <dialog id="editor-dialog" class="editor-dialog">
+    <dialog id="editor-dialog" class="editor-dialog" aria-labelledby="editor-title">
       <div class="dialog-heading">
         <div>
           <p class="eyebrow">SERVER OPERATION</p>
@@ -83,7 +83,12 @@
       </div>
       <div id="editor-body"></div>
     </dialog>
-    <dialog id="review-dialog" class="review-dialog">
+    <dialog
+      id="review-dialog"
+      class="review-dialog"
+      aria-labelledby="review-title"
+      aria-describedby="review-description"
+    >
       <p class="eyebrow">REVIEW OPERATION</p>
       <h2 id="review-title">Confirm change</h2>
       <p id="review-description" class="muted"></p>

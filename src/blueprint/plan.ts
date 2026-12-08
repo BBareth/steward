@@ -469,8 +469,14 @@ class Planner {
   }
 
   private resolveAutomod() {
-    const rules = this.input.automodRules ?? [];
+    const rules = this.input.automodRules;
     for (const a of this.bp.automod) {
+      if (rules === null) {
+        // Unreadable (the bot lacks Manage Server): a mapped rule cannot be
+        // checked, which is not the same as missing. planAutomod reports it.
+        this.ids.automod.set(a.key, this.mappingByKey.get(`automod:${a.key}`)?.discordId ?? null);
+        continue;
+      }
       const id = this.bind(
         'automod',
         a.key,
@@ -1301,6 +1307,14 @@ class Planner {
         ...fields.exempt_channels.map((ref) => ({ ref, kind: 'channel' as const })),
       ];
       const { dependsOn, blocked } = this.deps(refs);
+      if (id !== null && this.input.automodRules === null) {
+        this.unsupported.push({
+          code: 'automod_unreadable',
+          message: `AutoMod rule "${a.name}" could not be compared: reading AutoMod rules needs Manage Server`,
+          ref: a.key,
+        });
+        continue;
+      }
       if (id === null) {
         counts[fields.trigger_type] = (counts[fields.trigger_type] ?? 0) + 1;
         const over = counts[fields.trigger_type]! > limits[fields.trigger_type]!;

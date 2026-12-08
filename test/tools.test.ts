@@ -246,6 +246,45 @@ describe('messages, panels and settings', () => {
     });
   });
 
+  test('a post Discord accepted but did not confirm is retried under its nonce, by the tool and by a blueprint', async () => {
+    const { client, d, guild_id } = await setup();
+    const ch = d.addChannel({ name: 'rules' });
+    d.inject('sendMessage', 'timeout_after');
+    const posted = await call<{ message_id: string }>(client, 'post_message', {
+      guild_id,
+      channel_id: ch.id,
+      key: 'rules',
+      content: 'Be kind.',
+    });
+    expect(posted.isError).toBe(false);
+    expect(d.messages.size).toBe(1);
+    expect(running!.env.store.getManagedMessage(guild_id, 'rules')?.messageId).toBe(posted.data.message_id);
+
+    const { service, store } = running!.env;
+    d.inject('sendMessage', 'timeout_after');
+    const plan = await service.createPlan({
+      guildId: guild_id,
+      blueprint: {
+        version: 1,
+        channels: [{ key: 'welcome', name: 'welcome' }],
+        messages: [{ key: 'hello', channel: 'welcome', content: 'Hello!' }],
+      },
+      clientId: 't',
+    });
+    const applied = await service.apply({
+      planId: plan.record.id,
+      guildId: guild_id,
+      clientId: 't',
+      canDestroy: false,
+      continueOnError: false,
+      acceptBlocked: false,
+    });
+    expect(applied.status).toBe('applied');
+    expect(d.messages.size).toBe(2);
+    const hello = store.getManagedMessage(guild_id, 'hello')!;
+    expect(d.messages.get(hello.messageId)?.content).toBe('Hello!');
+  });
+
   test('role panels refuse roles off the allowlist and post buttons for allowed ones', async () => {
     const { client, d, guild_id } = await setup();
     const ch = d.addChannel({ name: 'roles' });

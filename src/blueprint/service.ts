@@ -12,6 +12,7 @@ import type { ApplyResult } from './apply.js';
 import { PlanExecutor } from './apply.js';
 import { exportBlueprint } from './export.js';
 import { computeFingerprints, computePlan, diffFingerprints } from './plan.js';
+import type { PlannerInput } from './plan.js';
 import type { PlanBody, PlanOptions } from './plan-types.js';
 import { DEFAULT_PLAN_OPTIONS } from './plan-types.js';
 import type { Blueprint } from './schema.js';
@@ -232,6 +233,33 @@ export class BlueprintService {
 
   // ---- plan ---------------------------------------------------------------------------
 
+  /** What the planner sees; createPlan and verify must give it the same view of the server. */
+  private plannerInput(
+    guildId: string,
+    blueprint: Blueprint,
+    blueprintHash: string,
+    state: GuildState,
+    options: PlanOptions,
+  ): PlannerInput {
+    const { store, config } = this.deps;
+    return {
+      blueprint,
+      blueprintHash,
+      snapshot: state.snapshot,
+      hiddenChannelIds: state.hiddenChannelIds,
+      mappings: store.listMappings(guildId),
+      // null when the bot cannot read them; the planner reports that instead of assuming none exist.
+      automodRules: state.automodRules,
+      managedMessages: state.managedMessages,
+      panels: state.panels,
+      welcome: store.getWelcome(guildId),
+      selfRoles: store.listSelfRoles(guildId),
+      protectedRoles: store.listProtectedRoles(guildId),
+      membersIntent: config.membersIntent,
+      options,
+    };
+  }
+
   async createPlan(args: {
     guildId: string;
     blueprint: unknown;
@@ -258,28 +286,10 @@ export class BlueprintService {
     const state = await this.gatherState(args.guildId, bp.automod.length > 0 || options.prune.automod);
     if (bp.automod.length > 0 && state.automodRules === null) {
       notes.push(
-        'the bot lacks Manage Server, so AutoMod rules could not be read; AutoMod steps are blocked',
+        'the bot lacks Manage Server, so AutoMod rules could not be read; new rules are blocked and existing ones are not compared',
       );
     }
-    const body = computePlan({
-      blueprint: bp,
-      blueprintHash: v.hash!,
-      snapshot: state.snapshot,
-      hiddenChannelIds: state.hiddenChannelIds,
-      mappings: store.listMappings(args.guildId),
-      automodRules: state.automodRules ?? (bp.automod.length > 0 ? [] : null),
-      managedMessages: state.managedMessages,
-      panels: state.panels,
-      welcome: store.getWelcome(args.guildId),
-      selfRoles: store.listSelfRoles(args.guildId),
-      protectedRoles: store.listProtectedRoles(args.guildId),
-      membersIntent: this.deps.config.membersIntent,
-      options,
-    });
-    if (bp.automod.length > 0 && state.automodRules === null) {
-      for (const s of body.steps)
-        if (s.action === 'create_automod' && !s.blocked) s.blocked = 'AutoMod needs Manage Server';
-    }
+    const body = computePlan(this.plannerInput(args.guildId, bp, v.hash!, state, options));
     const now = new Date();
     const record: PlanRecord = {
       id: newId('pln'),
@@ -475,21 +485,7 @@ export class BlueprintService {
       );
     const bp: Blueprint = v.blueprint!;
     const state = await this.gatherState(guildId, bp.automod.length > 0);
-    const body = computePlan({
-      blueprint: bp,
-      blueprintHash: v.hash!,
-      snapshot: state.snapshot,
-      hiddenChannelIds: state.hiddenChannelIds,
-      mappings: this.deps.store.listMappings(guildId),
-      automodRules: state.automodRules ?? (bp.automod.length > 0 ? [] : null),
-      managedMessages: state.managedMessages,
-      panels: state.panels,
-      welcome: this.deps.store.getWelcome(guildId),
-      selfRoles: this.deps.store.listSelfRoles(guildId),
-      protectedRoles: this.deps.store.listProtectedRoles(guildId),
-      membersIntent: this.deps.config.membersIntent,
-      options: DEFAULT_PLAN_OPTIONS,
-    });
+    const body = computePlan(this.plannerInput(guildId, bp, v.hash!, state, DEFAULT_PLAN_OPTIONS));
     const pending = body.steps.filter((s) => s.action !== 'adopt');
     return { inSync: pending.length === 0 && body.unsupported.length === 0, body };
   }

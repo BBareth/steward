@@ -12,7 +12,7 @@ import type { AutoModWriteBody, GuildSnapshot, GuildWriteBody } from '../../disc
 import { assertSelfAssignable, buildPanelMessage } from '../../features/role-panels.js';
 import { buildMessageBody, embedSchema, messageFingerprint } from '../../features/messages.js';
 import { automodPatch, deleteRuleRequest, writeListedRule } from '../../ops/automod.js';
-import { runOperation } from '../../ops/journal.js';
+import { postWithNonce, runOperation } from '../../ops/journal.js';
 import { StewardError } from '../../util/errors.js';
 import { hashValue } from '../../util/hash.js';
 import { newId } from '../../util/ids.js';
@@ -291,13 +291,12 @@ export const featureTools = [
           });
           return { op_id: out.opId, message_id: existing.messageId, edited: true };
         }
-        const out = await runOperation(ctx, {
-          action: 'post_message',
+        const out = await postWithNonce(ctx, {
           resourceKind: 'message',
           resourceKey: a.key,
-          targetId: ch.id,
+          channelId: ch.id,
           summary: `post message${a.key ? ` ${a.key}` : ''} in #${ch.name}`,
-          idempotent: true,
+          body,
           recordMatch: a.key
             ? {
                 kind: 'message',
@@ -307,11 +306,8 @@ export const featureTools = [
                 fingerprint: messageFingerprint(body),
               }
             : undefined,
-          run: (_r, opId) =>
-            call.app.adapter.sendMessage(ch.id, { ...body, nonce: opId.slice(0, 25), enforce_nonce: true }),
-          resultId: (m) => m.id,
         });
-        const id = idOf(out, (m) => m.id);
+        const id = out.result.id;
         if (a.key)
           store.setManagedMessage({
             guildId: a.guild_id,
@@ -580,13 +576,12 @@ export const featureTools = [
           messageId = live.id;
           opId = out.opId;
         } else {
-          const out = await runOperation(ctx, {
-            action: 'post_message',
+          const out = await postWithNonce(ctx, {
             resourceKind: 'role_panel',
             resourceKey: a.key,
-            targetId: ch.id,
+            channelId: ch.id,
             summary: `post role panel ${a.key} in #${ch.name}`,
-            idempotent: true,
+            body,
             recordMatch: {
               kind: 'panel',
               key: a.key,
@@ -594,11 +589,8 @@ export const featureTools = [
               fingerprint: messageFingerprint(body),
               panel: { id: panelId, ...content },
             },
-            run: (_r, op) =>
-              call.app.adapter.sendMessage(ch.id, { ...body, nonce: op.slice(0, 25), enforce_nonce: true }),
-            resultId: (m) => m.id,
           });
-          messageId = idOf(out, (m) => m.id);
+          messageId = out.result.id;
           opId = out.opId;
           if (existing?.messageId && existing.channelId !== ch.id) {
             await runOperation(ctx, {

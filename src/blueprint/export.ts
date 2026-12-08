@@ -326,19 +326,55 @@ export function exportBlueprint(input: ExportInput): ExportResult {
     );
   if (messages.length > 0) bp.messages = messages;
 
+  // steward's own records can outlive what they point at: a role or channel
+  // deleted in Discord. Exporting the dead ID would make a blueprint that its
+  // own validator rejects (a self-role that is not in the allowlist, a panel in
+  // a channel that is gone), so leave those references out and say so.
+  const liveRoles = new Set(s.roles.map((r) => r.id));
+  const liveChannels = new Set([...s.channels.map((c) => c.id), ...input.hiddenChannelIds]);
+  const goneRoles = (ids: string[]) => ids.filter((id) => !liveRoles.has(id));
+  const listIds = (ids: string[]) => [...new Set(ids)].join(', ');
+
   if (input.welcome) {
     const w = input.welcome;
+    const gone = goneRoles(w.joinRoleIds);
+    if (gone.length > 0)
+      notes.push(`join role(s) deleted in Discord were left out of welcome: ${listIds(gone)}`);
     bp.welcome = {
       enabled: w.enabled,
       ...(w.channelId ? { channel: chRef(w.channelId) } : {}),
       ...(w.message ? { message: w.message } : {}),
-      join_roles: w.joinRoleIds.map(roleRef),
+      join_roles: w.joinRoleIds.filter((id) => liveRoles.has(id)).map(roleRef),
     };
   }
-  if (input.selfRoles.length > 0 || input.panels.length > 0) {
+
+  const goneSelfRoles = goneRoles(input.selfRoles);
+  if (goneSelfRoles.length > 0)
+    notes.push(`self-assignable role(s) deleted in Discord were left out: ${listIds(goneSelfRoles)}`);
+  const panels = input.panels.flatMap((p) => {
+    if (!liveChannels.has(p.channelId)) {
+      notes.push(
+        `role panel "${p.key}" was left out: its channel ${p.channelId} no longer exists. Re-create it in another channel with upsert_role_panel, or delete it with delete_role_panel`,
+      );
+      return [];
+    }
+    const gone = goneRoles(p.options.map((o) => o.roleId));
+    const options = p.options.filter((o) => liveRoles.has(o.roleId));
+    if (options.length === 0) {
+      notes.push(`role panel "${p.key}" was left out: every role it offered has been deleted in Discord`);
+      return [];
+    }
+    if (gone.length > 0)
+      notes.push(
+        `role panel "${p.key}": option(s) for role(s) deleted in Discord were left out: ${listIds(gone)}`,
+      );
+    return [{ ...p, options }];
+  });
+  const selfRoles = input.selfRoles.filter((id) => liveRoles.has(id));
+  if (selfRoles.length > 0 || panels.length > 0) {
     bp.self_roles = {
-      roles: input.selfRoles.map(roleRef),
-      panels: input.panels.map((p) => ({
+      roles: selfRoles.map(roleRef),
+      panels: panels.map((p) => ({
         key: p.key,
         channel: chRef(p.channelId),
         title: p.title,

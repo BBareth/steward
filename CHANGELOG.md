@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Exporting a server whose role or channel had been deleted in Discord, while
+  steward still had a self-role or role panel pointing at it, produced a
+  blueprint that failed its own validation: the deleted role stayed in panel
+  options as a raw ID outside the self-role allowlist, and a panel kept its
+  deleted channel. The export now leaves those references out and says which
+  ones in its notes: deleted self-assignable and join roles, panel options for
+  deleted roles, and panels whose channel is gone or that have no roles left.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

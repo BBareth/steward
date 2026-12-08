@@ -10,6 +10,7 @@ import {
   ranksBelowBot,
   roleById,
   rolesTopDown,
+  ungrantablePermissions,
 } from '../../discord/permissions.js';
 import type { RoleWriteBody } from '../../discord/types.js';
 import { colorSchema, parseColor } from '../../features/messages.js';
@@ -63,7 +64,7 @@ export const roleTools = [
       if (!has(bot.permissions, P.ManageRoles))
         throw new StewardError('precondition_failed', 'the bot lacks Manage Roles');
       const perms = a.permissions ? permissionsFromNames(a.permissions) : 0n;
-      const missing = bot.isAdmin ? 0n : perms & ~bot.permissions;
+      const missing = ungrantablePermissions(s, perms);
       if (missing)
         throw new StewardError(
           'precondition_failed',
@@ -261,9 +262,7 @@ export const roleTools = [
       if (a.mentionable !== undefined) body.mentionable = a.mentionable;
       if (a.permissions) {
         const perms = permissionsFromNames(a.permissions);
-        const bot = botStanding(s);
-        const added = perms & ~role.permissions;
-        const missing = bot.isAdmin ? 0n : added & ~bot.permissions;
+        const missing = ungrantablePermissions(s, perms & ~role.permissions);
         if (missing)
           throw new StewardError(
             'precondition_failed',

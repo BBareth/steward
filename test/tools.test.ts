@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { P } from '../src/discord/permissions.js';
 import type { Running } from './helpers/server.js';
+import { makeEnv } from './helpers/env.js';
 import { FULL_TOKEN, call, connect, startServer } from './helpers/server.js';
 
 let running: Running | undefined;
@@ -32,6 +33,65 @@ describe('channel tools', () => {
     const ch = d.channels.get(r.data.channel_id)!;
     expect(ch.overwrites.find((o) => o.id === guild_id)!.deny & P.ViewChannel).toBe(P.ViewChannel);
     expect(running!.env.store.getMapping(guild_id, 'channel', 'mod-room')?.discordId).toBe(ch.id);
+  });
+
+  test('create_channel and blueprints give a non-admin bot the same access to a private voice channel', async () => {
+    const botPermissions =
+      P.ManageRoles |
+      P.ManageChannels |
+      P.ViewChannel |
+      P.SendMessages |
+      P.ReadMessageHistory |
+      P.EmbedLinks |
+      P.Connect |
+      P.ViewAuditLog;
+    running = await startServer({}, makeEnv({ botPermissions }));
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId: guild_id, service } = running.env;
+    const tool = await call<{ channel_id: string }>(client, 'create_channel', {
+      guild_id,
+      name: 'tool-voice',
+      kind: 'voice',
+      access: { private: true },
+      // An explicit deny on the bot's own role must not survive next to the grant.
+      overwrites: [{ role_id: d.botRoleId, deny: ['SendMessages'] }],
+    });
+    expect(tool.isError).toBe(false);
+    const plan = await service.createPlan({
+      guildId: guild_id,
+      blueprint: {
+        version: 1,
+        channels: [
+          {
+            key: 'bp-voice',
+            name: 'bp-voice',
+            type: 'voice',
+            access: { private: true },
+            permissions: [{ role: d.botRoleId, deny: ['SendMessages'] }],
+          },
+        ],
+      },
+      clientId: 't',
+    });
+    const applied = await service.apply({
+      planId: plan.record.id,
+      guildId: guild_id,
+      clientId: 't',
+      canDestroy: false,
+      continueOnError: false,
+      acceptBlocked: false,
+    });
+    expect(applied.status).toBe('applied');
+    const botOverwrite = (name: string) => {
+      const ch = d.channelByName(name)!;
+      const o = ch.overwrites.find((x) => x.id === d.botRoleId)!;
+      return { allow: o.allow, deny: o.deny };
+    };
+    const fromTool = botOverwrite('tool-voice');
+    expect(fromTool).toEqual(botOverwrite('bp-voice'));
+    expect(fromTool.allow & (P.ViewChannel | P.Connect)).toBe(P.ViewChannel | P.Connect);
+    expect(fromTool.allow & fromTool.deny).toBe(0n);
+    expect(fromTool.deny & P.SendMessages).toBe(0n);
   });
 
   test('read-only preset and permission check agree', async () => {

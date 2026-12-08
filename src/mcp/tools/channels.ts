@@ -10,7 +10,7 @@ import {
 } from '../../discord/permissions.js';
 import type { ChannelInfo, ChannelKind, ChannelWriteBody, GuildSnapshot } from '../../discord/types.js';
 import { CHANNEL_TYPE_NUMBERS } from '../../discord/types.js';
-import { expandAccess } from '../../features/access.js';
+import { expandAccess, withBotAccess } from '../../features/access.js';
 import { channelKindNeedsCommunity } from '../../features/community.js';
 import { runOperation } from '../../ops/journal.js';
 import { bucketMembers, channelGroup, channelPositionUpdates } from '../../ops/ordering.js';
@@ -56,7 +56,7 @@ const keyInput = z
   .optional()
   .describe('Optional blueprint key to bind this resource to, so blueprints can manage it later.');
 
-function toOverwrites(s: GuildSnapshot, list: OverwriteInput[]) {
+function toOverwrites(s: GuildSnapshot, list: OverwriteInput[]): ToolOverwrite[] {
   return list.map((o) => {
     const id = o.member_id ?? (o.role_id === 'everyone' ? s.guild.id : o.role_id!);
     if (o.role_id && o.role_id !== 'everyone' && !s.roles.some((r) => r.id === o.role_id)) {
@@ -64,11 +64,6 @@ function toOverwrites(s: GuildSnapshot, list: OverwriteInput[]) {
     }
     const allow = permissionsFromNames(o.allow);
     const deny = permissionsFromNames(o.deny);
-    if ((allow & deny) !== 0n)
-      throw new StewardError(
-        'invalid_argument',
-        `permissions both allowed and denied: ${permissionNames(allow & deny).join(', ')}`,
-      );
     return { id, type: (o.member_id ? 'member' : 'role') as 'role' | 'member', allow, deny };
   });
 }
@@ -140,28 +135,25 @@ function presetOverwrites(s: GuildSnapshot, access: z.infer<typeof accessInput>,
   });
 }
 
-/** Keep a non-admin bot able to manage a channel it hides from @everyone. */
-function withBotAccess(
-  s: GuildSnapshot,
-  list: Array<{ id: string; type: 'role' | 'member'; allow: bigint; deny: bigint }>,
-) {
-  const bot = botStanding(s);
-  const everyone = list.find((o) => o.id === s.guild.id);
-  if (bot.isAdmin || !everyone || (everyone.deny & P.ViewChannel) === 0n) return list;
-  const botRole = s.roles.find((r) => r.managed && r.tags?.botId === bot.userId);
-  const id = botRole?.id ?? bot.userId;
-  const bits =
-    (P.ViewChannel |
-      P.ManageChannels |
-      P.ManageRoles |
-      P.ReadMessageHistory |
-      P.SendMessages |
-      P.EmbedLinks) &
-    bot.permissions;
-  const existing = list.find((o) => o.id === id);
-  if (existing) existing.allow |= bits;
-  else list.push({ id, type: botRole ? 'role' : 'member', allow: bits, deny: 0n });
-  return list;
+type ToolOverwrite = { id: string; type: 'role' | 'member'; allow: bigint; deny: bigint };
+
+/** Keep a non-admin bot able to manage a channel it hides from @everyone (the planner's policy). */
+function botAccess(s: GuildSnapshot, kind: ChannelKind, list: ToolOverwrite[]): ToolOverwrite[] {
+  return withBotAccess(s, kind, list, {
+    isEveryone: (o) => o.id === s.guild.id,
+    isTarget: (o, t) => o.id === t.id,
+    create: (t) => ({ id: t.id, type: t.type, allow: 0n, deny: 0n }),
+  });
+}
+
+function checkNoOverlap(list: ToolOverwrite[]) {
+  for (const o of list) {
+    if ((o.allow & o.deny) !== 0n)
+      throw new StewardError(
+        'invalid_argument',
+        `permissions both allowed and denied: ${permissionNames(o.allow & o.deny).join(', ')}`,
+      );
+  }
 }
 
 const kinds = ['text', 'voice', 'category', 'announcement', 'stage', 'forum', 'media'] as const;
@@ -233,7 +225,8 @@ export const channelTools = [
       overwrites = [...byId.values()];
       if (overwrites.length === 0 && parent && a.sync_with_category !== false)
         overwrites = parent.overwrites.map((o) => ({ ...o }));
-      overwrites = withBotAccess(s, overwrites);
+      overwrites = botAccess(s, a.kind, overwrites);
+      checkNoOverlap(overwrites);
       if (overwrites.length) checkOverwriteGrant(s, parent, overwrites);
       const body: ChannelWriteBody = {
         name: a.name,
@@ -550,6 +543,7 @@ export const channelTools = [
         `channel ${a.channel_id}`,
       );
       const list = toOverwrites(s, a.overwrites);
+      checkNoOverlap(list);
       if (list.length === 0 && a.remove_target_ids.length === 0)
         throw new StewardError('invalid_argument', 'nothing to change');
       checkOverwriteGrant(s, ch, list);
@@ -606,7 +600,7 @@ export const channelTools = [
       );
       if (!a.private && !a.read_only)
         throw new StewardError('invalid_argument', 'set private and/or read_only');
-      const wanted = withBotAccess(s, presetOverwrites(s, a, ch.kind));
+      const wanted = botAccess(s, ch.kind, presetOverwrites(s, a, ch.kind));
       // Merge: add the preset's bits to whatever each target already has.
       const merged = wanted.map((w) => {
         const cur = ch.overwrites.find((o) => o.id === w.id);

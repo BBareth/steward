@@ -1,5 +1,5 @@
-import { P, permissionsFromNames } from '../discord/permissions.js';
-import type { ChannelKind } from '../discord/types.js';
+import { botStanding, P, permissionsFromNames } from '../discord/permissions.js';
+import type { ChannelKind, GuildSnapshot } from '../discord/types.js';
 
 /**
  * Channel access presets, expanded into plain permission overwrites. They
@@ -57,6 +57,61 @@ export function mergeOverwrites(...lists: OverwriteSpec[][]): OverwriteSpec[] {
   const out = new Map<string, OverwriteSpec>();
   for (const list of lists) for (const o of list) out.set(`${o.type}:${o.target}`, { ...o });
   return [...out.values()];
+}
+
+/** Who an overwrite applies to, as Discord identifies it. */
+export interface OverwriteTarget {
+  id: string;
+  type: 'role' | 'member';
+}
+
+/**
+ * A bot without Administrator that hides a channel from @everyone hides it
+ * from itself too, and then cannot manage it. Return the overwrites with an
+ * explicit way in for the bot: its own role (or itself) gets what it needs to
+ * manage and use the channel, including Connect on voice and stage channels,
+ * and any deny of those bits is cleared. Pure: the input is not modified.
+ *
+ * Blueprint plans and the channel tools name targets differently, so the
+ * caller says how to recognise @everyone and the bot's target in its list.
+ */
+export function withBotAccess<T extends { allow: bigint; deny: bigint }>(
+  snapshot: GuildSnapshot,
+  kind: ChannelKind,
+  overwrites: readonly T[],
+  targets: {
+    isEveryone: (o: T) => boolean;
+    isTarget: (o: T, target: OverwriteTarget) => boolean;
+    create: (target: OverwriteTarget) => T;
+  },
+): T[] {
+  const list = overwrites.map((o) => ({ ...o }));
+  const bot = botStanding(snapshot);
+  if (bot.isAdmin) return list;
+  const everyone = list.find(targets.isEveryone);
+  if (!everyone || (everyone.deny & P.ViewChannel) === 0n) return list;
+  const botRole = snapshot.roles.find((r) => r.managed && r.tags?.botId === bot.userId);
+  const target: OverwriteTarget = botRole
+    ? { id: botRole.id, type: 'role' }
+    : { id: bot.userId, type: 'member' };
+  const wanted =
+    (P.ViewChannel |
+      P.ManageChannels |
+      P.ManageRoles |
+      P.ReadMessageHistory |
+      P.SendMessages |
+      P.EmbedLinks |
+      (VOICE_KINDS.has(kind) ? P.Connect : 0n)) &
+    bot.permissions;
+  const existing = list.find((o) => targets.isTarget(o, target));
+  if (existing) {
+    existing.allow |= wanted;
+    existing.deny &= ~wanted;
+    return list;
+  }
+  const created = targets.create(target);
+  created.allow |= wanted;
+  return [...list, created];
 }
 
 export function overwriteFromNames(

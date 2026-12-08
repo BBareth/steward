@@ -5,6 +5,51 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `MCP_AUTH=none` runs the MCP endpoint without a bearer token, for
+  deployments on loopback or a trusted LAN/VPN. Every request is the built-in
+  credential `anonymous` with all scopes; `READ_ONLY`, `ALLOW_DESTRUCTIVE`,
+  `DISCORD_GUILD_IDS`, Host and Origin checks still apply. Anyone who can reach
+  the port can then use every tool the bot is allowed to use, as with the
+  dashboard. steward warns at startup and reports the mode as `mcp_auth` in
+  `steward_status` and `/readyz`. Setting a token as well is a configuration
+  error. `scripts/init-config.sh --no-mcp-auth` writes it. The default,
+  `MCP_AUTH=token`, is unchanged.
+- `apply_plan` takes an optional `blueprint_hash` (from `validate_blueprint`)
+  and refuses a plan that was made from a different blueprint.
+
+### Fixed
+- The dashboard could apply an older blueprint draft: if the editor changed
+  while a dry run was in flight, the late reply re-armed Apply with the old
+  plan. Apply is now bound to the exact text that was planned, replies for a
+  superseded draft are dropped, and the dashboard sends the draft's hash so
+  the server refuses a mismatch.
+- `create_channel` and `configure_channel_access` now give a bot without
+  Administrator the same access to a private channel as a blueprint does:
+  Connect on voice and stage channels, and no leftover deny of the bits it
+  needs. Plans and tools share one rule.
+- When the bot cannot read AutoMod rules (no Manage Server), a plan no longer
+  warns that a mapped rule is missing and "will be created again". The rule is
+  reported as not comparable, and verify does not claim the server is in sync.
+- Deleting a role or channel from the dashboard no longer fills in
+  `confirm_name` for you; you type the name.
+- The Activity view showed `—` for every start time. It now shows the time
+  and the client that made each change, with the raw response folded away.
+- The 30-second overview refresh and the Server setup tabs no longer paint a
+  stale reply over a view you have moved on to.
+
+### Changed
+- Blueprint results in the dashboard (validate, plan, apply, verify) are shown
+  as counts, called-out blocked or failed steps and one row per step, with the
+  raw JSON one click away. Each stage has one primary action, and a partial or
+  failed apply is reported as such.
+- Dashboard accessibility: text meets WCAG AA contrast in both themes, form
+  fields have a visible edge, functional text is at least 12px, dialogs and
+  row buttons have names, and the sidebar scrolls so every link stays
+  reachable in short windows.
+- Message and role-panel posts from blueprints and from tools go through one
+  helper, so retries and their outcome are handled the same way.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

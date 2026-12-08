@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 - `MCP_AUTH=none` runs the MCP endpoint without a bearer token, for
   deployments on loopback or a trusted LAN/VPN. Every request is the built-in
@@ -230,7 +232,8 @@ First release, published as `ghcr.io/bbareth/steward:0.1.0`.
   the newest release only), and how to update a deployment that is a plain
   copy of the source.
 
-[Unreleased]: https://github.com/BBareth/steward/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/BBareth/steward/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/BBareth/steward/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/BBareth/steward/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BBareth/steward/compare/v0.1.0...v0.2.0

@@ -40,6 +40,7 @@ export async function startServer(
     guildIds: [env.guildId],
     membersIntent: true,
     reactionGuard: false,
+    mcpAuth: 'token',
     credentials: [
       credential('full', FULL_TOKEN, ['read', 'write', 'destructive']),
       credential('reader', READ_TOKEN, ['read']),

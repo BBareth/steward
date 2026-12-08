@@ -96,6 +96,9 @@ sh scripts/init-config.sh --guilds 123456789012345678 --bind 192.168.1.20 --host
 - `--bind`: the host's LAN (or VPN) address; the port is published there. Omit
   it to keep steward reachable from the host only.
 - `--host`: an extra host name clients will use, if any.
+- `--no-mcp-auth`: write `MCP_AUTH=none` instead of generating a token. `/mcp`
+  then needs no token, and anyone who can reach the port can use every tool the
+  bot is allowed to use. Only for loopback or a trusted LAN/VPN.
 
 The script writes `.env` (mode 600) from [`.env.example`](../.env.example),
 generates an MCP token, and prints it. Keep that token handy for step 7.
@@ -195,6 +198,20 @@ codex mcp list
 
 Or add [`examples/codex-config.toml`](../examples/codex-config.toml) to
 `~/.codex/config.toml`. In a Codex session, `/mcp` lists connected servers.
+
+### Without a token
+
+If you set `MCP_AUTH=none` (or used `--no-mcp-auth`), leave the header and the
+token variable out:
+
+```bash
+claude mcp add --transport http steward http://steward.lan:8787/mcp
+codex mcp add steward --url http://steward.lan:8787/mcp
+```
+
+Every request is the credential `anonymous` with all scopes; `READ_ONLY`,
+`ALLOW_DESTRUCTIVE` and `DISCORD_GUILD_IDS` still limit it. `steward_status`
+shows `modes.mcp_auth: "none"`.
 
 ### First conversation
 

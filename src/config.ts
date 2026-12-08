@@ -8,10 +8,16 @@ import { SNOWFLAKE_RE } from './util/ids.js';
 export const SCOPES = ['read', 'write', 'destructive'] as const;
 export type Scope = (typeof SCOPES)[number];
 
+export const MCP_AUTH_MODES = ['token', 'none'] as const;
+export type McpAuthMode = (typeof MCP_AUTH_MODES)[number];
+
+/** The credential every request uses when MCP_AUTH=none. It has no token. */
+export const ANONYMOUS_CREDENTIAL_NAME = 'anonymous';
+
 export interface Credential {
   /** Shown in logs and history so you can tell clients apart. Never the token. */
   name: string;
-  /** SHA-256 of the token, hex. The plaintext token is not kept in memory beyond startup. */
+  /** SHA-256 of the token, hex; empty for the anonymous credential. The plaintext token is not kept in memory beyond startup. */
   sha256: string;
   scopes: ReadonlySet<Scope>;
   /** Optional narrower guild list for this credential. `null` means every configured guild. */
@@ -24,6 +30,8 @@ export interface Config {
   membersIntent: boolean;
   /** Remove ordinary members' reactions from steward's own messages. */
   reactionGuard: boolean;
+  /** "token" (default) requires a bearer token on /mcp; "none" accepts every request as the anonymous credential. */
+  mcpAuth: McpAuthMode;
   credentials: readonly Credential[];
   allowedHosts: readonly string[];
   allowedOrigins: readonly string[];
@@ -141,8 +149,30 @@ export function loadConfig(env: Env = process.env, read: FileReader = defaultRea
       problems.push(`DISCORD_GUILD_IDS contains "${id}", which is not a Discord ID`);
   }
 
+  const rawMode = env.MCP_AUTH?.trim().toLowerCase() || 'token';
+  const mcpAuth: McpAuthMode = (MCP_AUTH_MODES as readonly string[]).includes(rawMode)
+    ? (rawMode as McpAuthMode)
+    : 'token';
+  if (mcpAuth !== rawMode) problems.push(`MCP_AUTH must be token or none, got "${env.MCP_AUTH}"`);
+
   const credentials: Credential[] = [];
-  const singleToken = secretFromEnv(env, 'MCP_AUTH_TOKEN', read, problems);
+  if (mcpAuth === 'none') {
+    const tokenSettings = ['MCP_AUTH_TOKEN', 'MCP_AUTH_TOKEN_FILE', 'MCP_TOKENS_FILE'].filter((k) =>
+      env[k]?.trim(),
+    );
+    if (tokenSettings.length > 0) {
+      problems.push(
+        `MCP_AUTH=none turns token authentication off, but ${tokenSettings.join(' and ')} ${tokenSettings.length > 1 ? 'are' : 'is'} also set; remove ${tokenSettings.length > 1 ? 'them' : 'it'}, or set MCP_AUTH=token`,
+      );
+    }
+    credentials.push({
+      name: ANONYMOUS_CREDENTIAL_NAME,
+      sha256: '',
+      scopes: normaliseScopes(SCOPES),
+      guilds: null,
+    });
+  }
+  const singleToken = mcpAuth === 'token' ? secretFromEnv(env, 'MCP_AUTH_TOKEN', read, problems) : undefined;
   registerSecret(singleToken);
   if (singleToken) {
     if (singleToken.length < MIN_TOKEN_LENGTH) {
@@ -165,7 +195,7 @@ export function loadConfig(env: Env = process.env, read: FileReader = defaultRea
     }
   }
 
-  const tokensFile = env.MCP_TOKENS_FILE?.trim();
+  const tokensFile = mcpAuth === 'token' ? env.MCP_TOKENS_FILE?.trim() : undefined;
   if (tokensFile) {
     try {
       const parsed = tokenFileSchema.safeParse(JSON.parse(read(tokensFile)));
@@ -194,7 +224,7 @@ export function loadConfig(env: Env = process.env, read: FileReader = defaultRea
   }
   if (credentials.length === 0 && !problems.some((p) => p.startsWith('MCP_'))) {
     problems.push(
-      'no MCP credential configured: set MCP_AUTH_TOKEN (generate one with "npm run token") or MCP_TOKENS_FILE',
+      'no MCP credential configured: set MCP_AUTH_TOKEN (generate one with "npm run token") or MCP_TOKENS_FILE, or set MCP_AUTH=none for a loopback or trusted-LAN deployment',
     );
   }
 
@@ -212,6 +242,7 @@ export function loadConfig(env: Env = process.env, read: FileReader = defaultRea
     guildIds,
     membersIntent: bool(env, 'DISCORD_MEMBERS_INTENT', false, problems),
     reactionGuard: bool(env, 'DISCORD_BOT_REACTION_GUARD', false, problems),
+    mcpAuth,
     credentials,
     allowedHosts: hosts,
     allowedOrigins,

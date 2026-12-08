@@ -27,6 +27,31 @@ describe('configuration', () => {
     expect(p.join('\n')).toMatch(/no MCP credential configured/);
   });
 
+  test('MCP_AUTH: token is the default, none needs no token and conflicts with one', () => {
+    expect(loadConfig(base).mcpAuth).toBe('token');
+    expect(loadConfig({ ...base, MCP_AUTH: 'TOKEN' }).mcpAuth).toBe('token');
+    const open = { DISCORD_TOKEN: 'discord-token-value', DISCORD_GUILD_IDS: GUILD, MCP_AUTH: 'none' };
+    const c = loadConfig(open);
+    expect(c.mcpAuth).toBe('none');
+    expect(c.credentials).toEqual([
+      { name: 'anonymous', sha256: '', scopes: new Set(['read', 'write', 'destructive']), guilds: null },
+    ]);
+    // The server switches still apply on top of the anonymous credential.
+    expect(c.allowDestructive).toBe(false);
+    expect(problems({ ...base, MCP_AUTH: 'none' }).join()).toMatch(
+      /MCP_AUTH=none .* MCP_AUTH_TOKEN is also set/,
+    );
+    expect(problems({ ...open, MCP_TOKENS_FILE: '/run/tokens.json' }).join()).toMatch(
+      /MCP_TOKENS_FILE is also set/,
+    );
+    expect(problems({ ...open, MCP_AUTH_TOKEN_FILE: '/run/token' }).join()).toMatch(
+      /MCP_AUTH_TOKEN_FILE is also set/,
+    );
+    expect(problems({ ...base, MCP_AUTH: 'off' }).join()).toMatch(
+      /MCP_AUTH must be token or none, got "off"/,
+    );
+  });
+
   test('refuses a short MCP token and one equal to the Discord token', () => {
     expect(problems({ ...base, MCP_AUTH_TOKEN: 'short' }).join()).toMatch(/at least 32 characters/);
     expect(problems({ ...base, DISCORD_TOKEN: TOKEN }).join()).toMatch(/must not be the Discord bot token/);

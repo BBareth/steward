@@ -55,6 +55,35 @@ describe('endpoint authentication', () => {
     expect(ok.status).toBe(200);
   });
 
+  test('MCP_AUTH=none accepts requests without a token as "anonymous"; token mode still answers 401', async () => {
+    running = await startServer({
+      mcpAuth: 'none',
+      credentials: [
+        { name: 'anonymous', sha256: '', scopes: new Set(['read', 'write', 'destructive']), guilds: null },
+      ],
+    });
+    expect((await post(running.url, {})).status).toBe(200);
+    // A stray Authorization header is ignored, not rejected.
+    expect((await post(running.url, { authorization: 'Bearer whatever' })).status).toBe(200);
+    // Origin validation still applies.
+    expect((await post(running.url, { origin: 'http://evil.example' })).status).toBe(403);
+    const client = await connect(running.url, null);
+    const status = await call<{ modes: { mcp_auth: string }; you: { client: string } }>(
+      client,
+      'steward_status',
+    );
+    expect(status.data.modes.mcp_auth).toBe('none');
+    expect(status.data.you.client).toBe('anonymous');
+    const ready = (await (await fetch(running.url.replace('/mcp', '/readyz'))).json()) as {
+      mcp_auth: string;
+    };
+    expect(ready.mcp_auth).toBe('none');
+    await client.close();
+    await running.close();
+    running = await startServer();
+    expect((await post(running.url, {})).status).toBe(401);
+  });
+
   test('repeated failures from one address are throttled', async () => {
     running = await startServer();
     let last = 0;

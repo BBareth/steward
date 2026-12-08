@@ -4,6 +4,7 @@ import type { McpHttpHandler } from '@modelcontextprotocol/server';
 import { hostHeaderValidation, originValidation, toNodeHandler } from '@modelcontextprotocol/node';
 import type { AppContext } from '../mcp/context.js';
 import { callerToAuth } from '../mcp/server.js';
+import type { Caller } from '../mcp/context.js';
 import { Authenticator } from './auth.js';
 import { createDashboard } from './dashboard.js';
 
@@ -39,12 +40,44 @@ export function readiness(app: AppContext): { ready: boolean; body: Record<strin
       status: ready ? 'ready' : 'not_ready',
       discord: { state: st.state, since: st.since, detail: st.detail },
       database,
+      mcp_auth: app.config.mcpAuth,
     },
   };
 }
 
 export function createHttpServer(app: AppContext, mcp: McpHttpHandler): Server {
-  const auth = new Authenticator(app.config.credentials);
+  const anonymous: Caller | null =
+    app.config.mcpAuth === 'none'
+      ? (() => {
+          const cred = app.config.credentials[0]!;
+          return { clientId: cred.name, scopes: cred.scopes, guilds: cred.guilds };
+        })()
+      : null;
+  const auth = new Authenticator(anonymous ? [] : app.config.credentials);
+  const authenticate = (address: string, req: IncomingMessage, res: ServerResponse): Caller | null => {
+    if (auth.throttled(address)) {
+      sendJson(
+        res,
+        429,
+        { error: 'too many failed authentication attempts; try again later' },
+        { 'retry-after': '300' },
+      );
+      return null;
+    }
+    const caller = auth.verify(req.headers.authorization);
+    if (!caller) {
+      auth.recordFailure(address);
+      app.logger.warn('rejected unauthenticated MCP request', { address });
+      sendJson(
+        res,
+        401,
+        { error: 'missing or invalid bearer token' },
+        { 'www-authenticate': 'Bearer realm="steward", error="invalid_token"' },
+      );
+      return null;
+    }
+    return caller;
+  };
   const dashboard = createDashboard(app, () => readiness(app).body);
   const node = toNodeHandler(mcp, {
     maxRequestBodySize: MAX_BODY,
@@ -76,27 +109,10 @@ export function createHttpServer(app: AppContext, mcp: McpHttpHandler): Server {
         if (!validateHost(req, res)) return;
         if (!validateOrigin(req, res)) return;
         const address = req.socket.remoteAddress ?? 'unknown';
-        if (auth.throttled(address)) {
-          sendJson(
-            res,
-            429,
-            { error: 'too many failed authentication attempts; try again later' },
-            { 'retry-after': '300' },
-          );
-          return;
-        }
-        const caller = auth.verify(req.headers.authorization);
-        if (!caller) {
-          auth.recordFailure(address);
-          app.logger.warn('rejected unauthenticated MCP request', { address });
-          sendJson(
-            res,
-            401,
-            { error: 'missing or invalid bearer token' },
-            { 'www-authenticate': 'Bearer realm="steward", error="invalid_token"' },
-          );
-          return;
-        }
+        // MCP_AUTH=none: every request is the anonymous credential and any
+        // Authorization header is ignored. Host and Origin checks above still apply.
+        const caller = anonymous ?? authenticate(address, req, res);
+        if (!caller) return;
         (req as IncomingMessage & { auth?: unknown }).auth = callerToAuth(caller);
         await node(req as never, res);
         return;

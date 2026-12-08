@@ -17,6 +17,8 @@ services:
     # Published on loopback only by default. To reach it from your LAN or VPN,
     # set STEWARD_BIND_ADDRESS to the host's LAN or VPN address (see .env.example)
     # and list the name clients will use in MCP_ALLOWED_HOSTS.
+    # With MCP_AUTH=none, whoever reaches this address can use /mcp without a
+    # token, as they already can the dashboard: keep it on loopback or a trusted LAN.
     ports:
       - '${STEWARD_BIND_ADDRESS:-127.0.0.1}:${STEWARD_PORT:-8787}:8787'
     volumes:

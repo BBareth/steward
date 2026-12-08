@@ -190,7 +190,8 @@ calls are added to Steward.
 
 steward speaks MCP over Streamable HTTP at `http://<host>:8787/mcp` and expects
 `Authorization: Bearer <MCP_AUTH_TOKEN>`. Ready-made files are in
-[`examples/`](./examples).
+[`examples/`](./examples). On loopback or a trusted LAN you can turn the token
+off with `MCP_AUTH=none`; see [Without a token](#without-a-token).
 
 ### Claude Code
 
@@ -219,6 +220,28 @@ or in `~/.codex/config.toml` ([example](./examples/codex-config.toml)):
 [mcp_servers.steward]
 url = "http://192.168.1.20:8787/mcp"
 bearer_token_env_var = "STEWARD_MCP_TOKEN"
+```
+
+### Without a token
+
+With `MCP_AUTH=none` (or `sh scripts/init-config.sh --no-mcp-auth`), `/mcp`
+accepts every request as the built-in credential `anonymous`, with all scopes.
+`READ_ONLY`, `ALLOW_DESTRUCTIVE`, `DISCORD_GUILD_IDS`, the Host allowlist and
+Origin checks still apply. Anyone who can reach the port can use every tool the
+bot is allowed to use, the same exposure the dashboard already has, so use it
+only on loopback or a trusted LAN/VPN. steward logs a warning at startup, and
+`steward_status` reports `modes.mcp_auth`.
+
+Clients connect without a header:
+
+```bash
+claude mcp add --transport http steward http://127.0.0.1:8787/mcp
+codex mcp add steward --url http://127.0.0.1:8787/mcp
+```
+
+```toml
+[mcp_servers.steward]
+url = "http://127.0.0.1:8787/mcp"
 ```
 
 ## Blueprints
@@ -308,7 +331,8 @@ each one.
 | --- | --- | --- |
 | `DISCORD_TOKEN` | — | **Required.** Bot token. Or `DISCORD_TOKEN_FILE`. |
 | `DISCORD_GUILD_IDS` | — | **Required.** Comma-separated servers steward may touch. Everything else is refused. |
-| `MCP_AUTH_TOKEN` | — | **Required** unless `MCP_TOKENS_FILE` is set. Bearer token for clients, 32+ characters. Or `MCP_AUTH_TOKEN_FILE`. |
+| `MCP_AUTH` | `token` | `none` accepts `/mcp` requests without a token, as the credential `anonymous` with all scopes. Loopback or trusted LAN only; see [Without a token](#without-a-token). |
+| `MCP_AUTH_TOKEN` | — | **Required** with `MCP_AUTH=token` unless `MCP_TOKENS_FILE` is set. Bearer token for clients, 32+ characters. Or `MCP_AUTH_TOKEN_FILE`. Must not be set with `MCP_AUTH=none`. |
 | `MCP_AUTH_TOKEN_SCOPES` | `read,write,destructive` | Scopes for that token. |
 | `MCP_TOKENS_FILE` | — | JSON list of hashed credentials, each with its own scopes and guilds. |
 | `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names clients use. Anything else gets 403 (DNS-rebinding protection). |

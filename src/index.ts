@@ -104,6 +104,7 @@ async function main(): Promise<void> {
     version: VERSION,
     listen: `${config.host}:${config.port}`,
     guilds: config.guildIds,
+    mcpAuth: config.mcpAuth,
     credentials: config.credentials.map((c) => ({
       name: c.name,
       scopes: [...c.scopes],
@@ -115,6 +116,11 @@ async function main(): Promise<void> {
     membersIntent: config.membersIntent,
     reactionGuard: reactionGuardActive ? 'active' : config.reactionGuard ? 'off (read-only)' : 'off',
   });
+  if (config.mcpAuth === 'none') {
+    logger.warn(
+      `MCP has no authentication (MCP_AUTH=none); anyone who can reach ${config.host}:${config.port} can use every tool the bot is allowed to use`,
+    );
+  }
   const localOnly = hostnamesOnly(config.allowedHosts).every((h) =>
     ['localhost', '127.0.0.1', '[::1]'].includes(h),
   );

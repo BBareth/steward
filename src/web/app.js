@@ -826,10 +826,17 @@ function blueprintsView() {
   let plan = null;
   const results = el('div', 'output');
   const actions = el('div', 'actions');
+  // A plan belongs to the exact text it was made from. Editing the draft, or a
+  // reply that arrives after the draft changed, never leaves Apply armed.
+  const planIsCurrent = () => plan !== null && plan.source === editor.value;
   const apply = button('Apply reviewed plan', async () => {
-    if (!plan) return;
-    const args = { guild_id: guild, plan_id: plan.plan_id };
+    if (!planIsCurrent()) throw new Error('The blueprint changed since it was planned. Create a new plan.');
+    const { hash } = await call('validate_blueprint', { blueprint: editor.value });
+    if (!hash || hash !== plan.data.blueprint?.hash)
+      throw new Error('The blueprint changed since it was planned. Create a new plan.');
+    const args = { guild_id: guild, plan_id: plan.data.plan_id, blueprint_hash: hash };
     if (!(await review(tool('apply_plan'), args))) return;
+    if (!planIsCurrent()) throw new Error('The blueprint changed since it was planned. Create a new plan.');
     for (const b of actions.querySelectorAll('button')) b.disabled = true;
     editor.disabled = true;
     try {
@@ -861,10 +868,10 @@ function blueprintsView() {
       } finally {
         for (const b of actions.querySelectorAll('button')) b.disabled = false;
         apply.disabled =
-          !plan ||
+          !planIsCurrent() ||
           !scope('apply_plan') ||
-          plan.blocked?.length > 0 ||
-          !Object.values(plan.summary ?? {}).some((n) => n > 0);
+          plan.data.blocked?.length > 0 ||
+          !plan.data.steps?.length;
       }
     });
   actions.append(
@@ -887,9 +894,15 @@ function blueprintsView() {
       results.replaceChildren(output(await call('validate_blueprint', { blueprint: editor.value }))),
     ),
     perform('Create dry-run plan', async () => {
-      const next = await call('plan_blueprint', { guild_id: guild, blueprint: editor.value });
-      plan = next;
-      results.replaceChildren(output(next));
+      const source = editor.value;
+      const data = await call('plan_blueprint', { guild_id: guild, blueprint: source });
+      if (editor.value !== source) {
+        plan = null;
+        notice('The blueprint changed while it was being planned. Create a new plan for the current draft.');
+        return;
+      }
+      plan = { source, data };
+      results.replaceChildren(output(data));
     }),
     apply,
     perform('Verify', async () =>

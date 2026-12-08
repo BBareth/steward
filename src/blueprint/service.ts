@@ -318,6 +318,8 @@ export class BlueprintService {
   async apply(args: {
     planId: string;
     guildId: string;
+    /** When set, the plan must have been made from the blueprint with this hash. */
+    blueprintHash?: string;
     clientId: string;
     canDestroy: boolean;
     continueOnError: boolean;
@@ -331,6 +333,12 @@ export class BlueprintService {
       throw new StewardError(
         'invalid_argument',
         `plan ${args.planId} belongs to guild ${record.guildId}, not ${args.guildId}`,
+      );
+    }
+    if (args.blueprintHash !== undefined && args.blueprintHash !== record.blueprintHash) {
+      throw new StewardError(
+        'stale_plan',
+        `plan ${args.planId} was made from a different blueprint (hash ${record.blueprintHash}, not ${args.blueprintHash}); plan the current blueprint again`,
       );
     }
     if (record.status !== 'planned') {

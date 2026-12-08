@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import YAML from 'yaml';
 import { BlueprintService } from '../src/blueprint/service.js';
+import { validateBlueprint } from '../src/blueprint/validate.js';
 import { P } from '../src/discord/permissions.js';
 import { silentLogger } from '../src/logger.js';
 import { Store } from '../src/store.js';
@@ -287,6 +288,30 @@ describe('plans are bound, single-use and checked for staleness', () => {
     await expect(env.service.apply({ ...args, planId: fresh.record.id })).rejects.toMatchObject({
       code: 'stale_plan',
     });
+  });
+
+  test('apply refuses a plan made from a different blueprint than the one reviewed', async () => {
+    env = makeEnv();
+    const old = { version: 1, roles: [{ key: 'old', name: 'Old draft' }] };
+    const current = { version: 1, roles: [{ key: 'current', name: 'Current draft' }] };
+    const plan = await env.service.createPlan({ guildId: env.guildId, blueprint: old, clientId: 't' });
+    const args = {
+      planId: plan.record.id,
+      guildId: env.guildId,
+      clientId: 't',
+      canDestroy: false,
+      continueOnError: false,
+      acceptBlocked: false,
+    };
+    const currentHash = validateBlueprint(current).hash!;
+    await expect(env.service.apply({ ...args, blueprintHash: currentHash })).rejects.toMatchObject({
+      code: 'stale_plan',
+    });
+    expect(env.adapter.roleByName('Old draft')).toBeUndefined();
+    // The plan is untouched by the refusal: the matching hash still applies it.
+    const result = await env.service.apply({ ...args, blueprintHash: validateBlueprint(old).hash! });
+    expect(result.status).toBe('applied');
+    expect(env.adapter.roleByName('Old draft')).toBeDefined();
   });
 });
 

@@ -31,11 +31,12 @@ import {
   permissionNames,
   permissionsFromNames,
   rolesTopDown,
+  ungrantablePermissions,
 } from '../discord/permissions.js';
 import type { AutoModRuleInfo, ChannelInfo, ChannelKind, GuildSnapshot, RoleInfo } from '../discord/types.js';
 import { CHANNEL_TYPE_NUMBERS } from '../discord/types.js';
-import type { OverwriteSpec } from '../features/access.js';
-import { expandAccess, mergeOverwrites } from '../features/access.js';
+import type { OverwriteSpec, OverwriteTarget } from '../features/access.js';
+import { expandAccess, mergeOverwrites, withBotAccess } from '../features/access.js';
 import { channelKindNeedsCommunity, waitsForCommunity } from '../features/community.js';
 import { buildMessageBody, parseColor } from '../features/messages.js';
 import { automodPatch, automodWriteBody, unmodelledActions } from '../ops/automod.js';
@@ -468,8 +469,14 @@ class Planner {
   }
 
   private resolveAutomod() {
-    const rules = this.input.automodRules ?? [];
+    const rules = this.input.automodRules;
     for (const a of this.bp.automod) {
+      if (rules === null) {
+        // Unreadable (the bot lacks Manage Server): a mapped rule cannot be
+        // checked, which is not the same as missing. planAutomod reports it.
+        this.ids.automod.set(a.key, this.mappingByKey.get(`automod:${a.key}`)?.discordId ?? null);
+        continue;
+      }
       const id = this.bind(
         'automod',
         a.key,
@@ -498,7 +505,7 @@ class Planner {
       if (perms !== undefined) fields.permissions = perms.toString();
 
       if (id === null) {
-        const ungrantable = perms !== undefined && !this.bot.isAdmin ? perms & ~this.bot.permissions : 0n;
+        const ungrantable = perms !== undefined ? ungrantablePermissions(this.snap, perms) : 0n;
         const stepId = this.add({
           action: 'create_role',
           key: r.key,
@@ -549,7 +556,7 @@ class Planner {
         continue;
       }
       const verdict = canBotManageRole(this.snap, role, 'edit');
-      const ungrantable = !this.bot.isAdmin ? added & ~this.bot.permissions : 0n;
+      const ungrantable = ungrantablePermissions(this.snap, added);
       this.add({
         action: 'update_role',
         key: r.key,
@@ -572,7 +579,7 @@ class Planner {
       const perms = permissionsFromNames(this.bp.everyone.permissions);
       if (everyone.permissions !== perms) {
         const added = perms & ~everyone.permissions;
-        const ungrantable = !this.bot.isAdmin ? added & ~this.bot.permissions : 0n;
+        const ungrantable = ungrantablePermissions(this.snap, added);
         this.add({
           action: 'update_role',
           key: 'everyone',
@@ -695,35 +702,12 @@ class Planner {
           kind,
         ).map((o) => ({ ...o, target: o.target === 'everyone' ? 'everyone' : o.target }))
       : [];
-    return this.withBotAccess(mergeOverwrites(preset, explicit), kind);
-  }
-
-  /**
-   * A bot without Administrator that hides a channel from @everyone hides it
-   * from itself too, and then cannot manage it. Give it an explicit way in.
-   */
-  private withBotAccess(specs: OverwriteSpec[], kind: ChannelKind): OverwriteSpec[] {
-    if (this.bot.isAdmin) return specs;
-    const everyone = specs.find((s) => s.target === 'everyone');
-    if (!everyone || (everyone.deny & P.ViewChannel) === 0n) return specs;
-    const botRole = this.snap.roles.find((r) => r.managed && r.tags?.botId === this.bot.userId);
-    const target = botRole ? `id:${botRole.id}` : `member:${this.bot.userId}`;
-    const wanted =
-      (P.ViewChannel |
-        P.ManageChannels |
-        P.ManageRoles |
-        P.ReadMessageHistory |
-        P.SendMessages |
-        P.EmbedLinks |
-        (kind === 'voice' || kind === 'stage' ? P.Connect : 0n)) &
-      this.bot.permissions;
-    const existing = specs.find((s) => s.target === target);
-    if (existing) {
-      existing.allow |= wanted;
-      existing.deny &= ~wanted;
-      return specs;
-    }
-    return [...specs, { target, type: botRole ? 'role' : 'member', allow: wanted, deny: 0n }];
+    const ref = (t: OverwriteTarget) => (t.type === 'role' ? `id:${t.id}` : `member:${t.id}`);
+    return withBotAccess(this.snap, kind, mergeOverwrites(preset, explicit), {
+      isEveryone: (o) => o.target === 'everyone',
+      isTarget: (o, t) => o.target === ref(t),
+      create: (t) => ({ target: ref(t), type: t.type, allow: 0n, deny: 0n }),
+    });
   }
 
   private desiredOverwrites(e: ChannelEntry): OverwriteSpec[] | null {
@@ -1323,6 +1307,14 @@ class Planner {
         ...fields.exempt_channels.map((ref) => ({ ref, kind: 'channel' as const })),
       ];
       const { dependsOn, blocked } = this.deps(refs);
+      if (id !== null && this.input.automodRules === null) {
+        this.unsupported.push({
+          code: 'automod_unreadable',
+          message: `AutoMod rule "${a.name}" could not be compared: reading AutoMod rules needs Manage Server`,
+          ref: a.key,
+        });
+        continue;
+      }
       if (id === null) {
         counts[fields.trigger_type] = (counts[fields.trigger_type] ?? 0) + 1;
         const over = counts[fields.trigger_type]! > limits[fields.trigger_type]!;

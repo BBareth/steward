@@ -11,7 +11,8 @@ import { newId } from '../src/util/ids.js';
 import { DiscordAPIError, HTTPError } from 'discord.js';
 import { channelPositionUpdates, slotFill } from '../src/ops/ordering.js';
 import { buildMessageBody, escapeUserText, renderTemplate } from '../src/features/messages.js';
-import { expandAccess } from '../src/features/access.js';
+import { expandAccess, withBotAccess } from '../src/features/access.js';
+import { MemoryDiscordAdapter } from './helpers/memory-adapter.js';
 import { P } from '../src/discord/permissions.js';
 import type { ChannelInfo } from '../src/discord/types.js';
 import { slugify } from '../src/blueprint/export.js';
@@ -227,6 +228,36 @@ describe('messages and presets', () => {
     expect(mod!.allow & (P.ViewChannel | P.SendMessages)).toBe(P.ViewChannel | P.SendMessages);
     const [v] = expandAccess({ private: true }, 'voice');
     expect(v!.deny).toBe(P.ViewChannel);
+  });
+});
+
+describe('bot access to hidden channels', () => {
+  const byId = (guildId: string) => ({
+    isEveryone: (o: { id: string }) => o.id === guildId,
+    isTarget: (o: { id: string }, t: { id: string }) => o.id === t.id,
+    create: (t: { id: string; type: 'role' | 'member' }) => ({ ...t, allow: 0n, deny: 0n }),
+  });
+
+  test('a non-admin bot gets a way in, Connect on voice, and loses its own denies; the input is not changed', async () => {
+    const d = new MemoryDiscordAdapter({
+      botPermissions: P.ViewChannel | P.ManageChannels | P.ManageRoles | P.Connect,
+    });
+    const s = await d.fetchSnapshot(d.guildId);
+    const input = [
+      { id: d.guildId, type: 'role' as const, allow: 0n, deny: P.ViewChannel },
+      { id: d.botRoleId, type: 'role' as const, allow: 0n, deny: P.ManageChannels },
+    ];
+    const out = withBotAccess(s, 'voice', input, byId(d.guildId));
+    const bot = out.find((o) => o.id === d.botRoleId)!;
+    const needed = P.ViewChannel | P.ManageChannels | P.ManageRoles | P.Connect;
+    expect(bot.allow & needed).toBe(needed);
+    expect(bot.deny).toBe(0n);
+    expect(input[1]!.deny).toBe(P.ManageChannels);
+    expect(
+      withBotAccess(s, 'text', input, byId(d.guildId)).find((o) => o.id === d.botRoleId)!.allow & P.Connect,
+    ).toBe(0n);
+    // Nothing to do when the channel is not hidden from @everyone.
+    expect(withBotAccess(s, 'voice', input.slice(1), byId(d.guildId))).toEqual(input.slice(1));
   });
 });
 

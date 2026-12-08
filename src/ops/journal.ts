@@ -1,4 +1,5 @@
 import type { DiscordAdapter } from '../discord/adapter.js';
+import type { MessageBody, MessageInfo } from '../discord/types.js';
 import type { Logger } from '../logger.js';
 import type { MappingKind, Store } from '../store.js';
 import { DiscordRequestError, StewardError, safeErrorMessage } from '../util/errors.js';
@@ -251,4 +252,31 @@ export async function runOperation<T>(ctx: OpContext, spec: OpSpec<T>): Promise<
     `Discord did not confirm the request after retrying: ${msg}`,
     lastError,
   );
+}
+
+/**
+ * Post a message under a nonce derived from the operation id. Discord returns
+ * the first message for a repeated nonce, so the post is retried like any
+ * idempotent request and never reconciled by name: it either returns the
+ * message or throws. Blueprint apply and the message and panel tools share it.
+ */
+export async function postWithNonce(
+  ctx: OpContext,
+  spec: Pick<OpSpec<MessageInfo>, 'resourceKind' | 'resourceKey' | 'summary' | 'recordMatch'> & {
+    channelId: string;
+    body: MessageBody;
+  },
+): Promise<Extract<OpOutcome<MessageInfo>, { status: 'succeeded' }>> {
+  const { channelId, body, ...rest } = spec;
+  const out = await runOperation(ctx, {
+    ...rest,
+    action: 'post_message',
+    targetId: channelId,
+    idempotent: true,
+    run: (_reason, opId) =>
+      ctx.adapter.sendMessage(channelId, { ...body, nonce: opId.slice(0, 25), enforce_nonce: true }),
+    resultId: (m) => m.id,
+  });
+  if (out.status !== 'succeeded') throw new StewardError('internal', 'message post returned no message');
+  return out;
 }

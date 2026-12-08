@@ -23,12 +23,14 @@
   --text: #233b33;
   --ink: #193d30;
   --strong: #3d5144;
-  --muted: #728078;
-  --faint: #8a9683;
+  --muted: #56645c;
+  --faint: #65716a;
   --fainter: #abb7ab;
   --line: #e1e6de;
   --line-soft: #edf0e9;
   --input-border: #d8dfd5;
+  /* Editable fields need a 3:1 edge against the surface they sit on. */
+  --field-border: #7f8b83;
   --green: #286c51;
   --accent: #286c51;
   --primary: #286c51;
@@ -36,25 +38,25 @@
   --hover: #edf2e9;
   --soft: #edf3e7;
   --quiet-text: #5b6c62;
-  --eyebrow: #68826c;
+  --eyebrow: #4e6852;
 
   --ok-bg: #edf4e7;
   --ok-border: #dce7d2;
   --ok-strong: #dbe9c8;
-  --ok-text: #48744d;
-  --ok-sub: #7c8f72;
+  --ok-text: #3f6944;
+  --ok-sub: #4d6448;
   --badge-bg: #edf2e8;
-  --badge-text: #65804e;
+  --badge-text: #44613a;
   --warn-bg: #fff2dc;
-  --warn-text: #946b20;
+  --warn-text: #7a5510;
   --bad-bg: #fbece8;
   --bad-border: #edd0c7;
   --bad-text: #ab4b40;
   --danger: #a93831;
-  --error: #b34d41;
+  --error: #a8463b;
 
   --avatar-bg: #e9ece0;
-  --avatar-text: #6b8058;
+  --avatar-text: #56704a;
   --help-bg: #e9ede1;
   --help-border: #dce3d2;
   --tab-active-bg: #e6efdc;
@@ -70,7 +72,7 @@
   --side-text: #c2d5c9;
   --side-brand: #fbffef;
   --side-accent: #bed991;
-  --side-faint: #86a69a;
+  --side-faint: #9dbdb0;
   --side-link: #c3d4cb;
   --side-link-2: #a9bfac;
   --side-icon: #93b6a3;
@@ -78,7 +80,7 @@
   --side-active: #31594b;
   --side-active-text: #f0f7d9;
   --side-active-icon: #d2e3b2;
-  --side-count: #426755;
+  --side-count: #2f5443;
   --side-line: #36564a;
   --side-strong: #dfebdc;
   --dot: #9aaf9f;
@@ -100,15 +102,16 @@
   --ink: #e6efe9;
   --strong: #c7d5cc;
   --muted: #95a59c;
-  --faint: #7b8b83;
+  --faint: #8b9b93;
   --fainter: #58675f;
   --line: #26322c;
   --line-soft: #1e2924;
   --input-border: #33433a;
+  --field-border: #627369;
   --green: #6cc59a;
   --accent: #6cc59a;
   --primary: #2f7d5c;
-  --primary-hover: #3a8f6a;
+  --primary-hover: #276b4e;
   --hover: #1e2a24;
   --soft: #1b2a22;
   --quiet-text: #a5b5ac;
@@ -146,7 +149,7 @@
   --side-text: #a9c2b5;
   --side-brand: #eef7e6;
   --side-accent: #b9da81;
-  --side-faint: #6f8f82;
+  --side-faint: #86a698;
   --side-link: #b4c9be;
   --side-link-2: #8fae9f;
   --side-icon: #84a896;
@@ -181,7 +184,7 @@ button {
   transition: background 0.15s;
 }
 button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 a {
@@ -224,10 +227,14 @@ select,
 textarea {
   color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--input-border);
+  border: 1px solid var(--field-border);
   border-radius: 7px;
   padding: 11px 12px;
   max-width: 100%;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 input:focus,
 select:focus,
@@ -298,8 +305,8 @@ button.primary:hover {
   line-height: 1.6;
 }
 .eyebrow {
-  font-size: 10px;
-  letter-spacing: 1.8px;
+  font-size: 12px;
+  letter-spacing: 1.4px;
   font-weight: 750;
   color: var(--eyebrow);
   margin-bottom: 13px;
@@ -345,8 +352,8 @@ button.primary:hover {
   color: var(--side-accent);
 }
 .nav-label {
-  font-size: 9px;
-  letter-spacing: 1.6px;
+  font-size: 12px;
+  letter-spacing: 0.8px;
   color: var(--side-faint);
   margin: 25px 15px 12px;
   font-weight: 650;
@@ -354,8 +361,14 @@ button.primary:hover {
 .sidebar > .nav-label {
   margin-top: 0;
 }
+/* The nav scrolls on its own, so every destination stays reachable in a short window. */
 .sidebar nav {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--side-line) transparent;
 }
 .sidebar nav a {
   display: flex;
@@ -364,7 +377,7 @@ button.primary:hover {
   color: var(--side-link);
   padding: 12px 14px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   margin: 3px 0;
 }
@@ -389,7 +402,7 @@ button.primary:hover {
   margin-left: auto;
   background: var(--side-count);
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 12px;
   padding: 2px 6px;
 }
 .sidebar-footer {
@@ -398,7 +411,7 @@ button.primary:hover {
   gap: 10px;
   align-items: center;
   padding: 22px 12px 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .sidebar-footer strong {
   display: block;
@@ -408,7 +421,7 @@ button.primary:hover {
 .sidebar-footer .small {
   display: block;
   color: var(--side-faint);
-  font-size: 10px;
+  font-size: 12px;
 }
 .sidebar-footer > a {
   margin-left: auto;
@@ -442,7 +455,7 @@ button.primary:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 13px;
 }
 .topbar strong {
   font-weight: 550;
@@ -458,7 +471,7 @@ button.primary:hover {
   gap: 12px;
 }
 .topbar .quiet {
-  font-size: 11px;
+  font-size: 13px;
 }
 .theme-toggle {
   min-width: 74px;
@@ -477,17 +490,17 @@ main {
   margin-bottom: 30px;
 }
 .page-heading .muted {
-  font-size: 12px;
+  font-size: 14px;
   margin-bottom: 0;
 }
 .server-picker label {
   color: var(--faint);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 1px;
 }
 .server-picker select {
   min-width: 220px;
-  font-size: 12px;
+  font-size: 13px;
   padding: 10px;
 }
 .status-banner {
@@ -515,7 +528,7 @@ main {
   margin: 0 0 4px;
 }
 .status-banner p {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ok-sub);
   margin: 0;
 }
@@ -530,7 +543,7 @@ main {
   border-radius: 5px;
   background: var(--badge-bg);
   color: var(--badge-text);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -559,7 +572,7 @@ main {
   align-items: center;
   justify-content: space-between;
   color: var(--faint);
-  font-size: 11px;
+  font-size: 12px;
   margin-bottom: 22px;
 }
 .stat-label span {
@@ -573,7 +586,7 @@ main {
   margin-bottom: 7px;
 }
 .stat-note {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
 }
 .grid-two {
@@ -602,7 +615,7 @@ main {
   margin: 0 0 5px;
 }
 .panel-head p {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--faint);
   margin: 0;
 }
@@ -643,11 +656,11 @@ main {
   object-fit: cover;
 }
 .server-list-row h3 {
-  font-size: 12px;
+  font-size: 14px;
   margin: 0 0 5px;
 }
 .server-list-row .small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
 }
 .server-list-row .actions {
@@ -662,7 +675,7 @@ main {
   gap: 12px;
   padding: 15px 0;
   border-bottom: 1px solid var(--line-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 .health-row:first-child {
   padding-top: 0;
@@ -685,12 +698,12 @@ main {
   margin-bottom: 10px;
 }
 .help-card p {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   margin-bottom: 18px;
 }
 .help-card a {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
 }
 .page-footer {
@@ -700,7 +713,7 @@ main {
   border-top: 1px solid var(--line);
   padding: 22px 0 30px;
   margin-top: 36px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
 }
 .table-toolbar {
@@ -712,7 +725,7 @@ main {
 }
 .search {
   min-width: 250px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .table-wrap {
   overflow: auto;
@@ -721,11 +734,11 @@ table {
   border-collapse: collapse;
   width: 100%;
   text-align: left;
-  font-size: 12px;
+  font-size: 13px;
 }
 th {
-  font-size: 9px;
-  letter-spacing: 0.8px;
+  font-size: 12px;
+  letter-spacing: 0.6px;
   font-weight: 650;
   text-transform: uppercase;
   color: var(--faint);
@@ -734,18 +747,18 @@ th {
   white-space: nowrap;
 }
 td {
-  padding: 17px 22px;
+  padding: 14px 22px;
   border-bottom: 1px solid var(--line-soft);
 }
 tbody tr:last-child td {
   border-bottom: 0;
 }
 td .small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
 }
 td .quiet {
-  font-size: 11px;
+  font-size: 13px;
 }
 .role-name {
   display: flex;
@@ -768,7 +781,7 @@ td .quiet {
 }
 .error {
   color: var(--error);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
 }
 .notice {
@@ -777,7 +790,7 @@ td .quiet {
   border: 1px solid var(--ok-border);
   background: var(--ok-bg);
   margin-bottom: 20px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .notice.error {
   background: var(--bad-bg);
@@ -796,7 +809,7 @@ td .quiet {
   grid-column: 1/-1;
 }
 .form-field .small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
   margin: 6px 0 0;
 }
@@ -819,7 +832,7 @@ td .quiet {
   padding: 12px;
   background: transparent;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .tool-item:hover,
@@ -830,11 +843,11 @@ td .quiet {
 .tool-item span {
   display: block;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 12px;
   margin-top: 4px;
 }
 .tool-description {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   line-height: 1.75;
   margin-bottom: 25px;
@@ -877,12 +890,12 @@ dialog::backdrop {
   margin: 20px 0;
 }
 .detail-grid dt {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
   margin-bottom: 5px;
 }
 .detail-grid dd {
-  font-size: 12px;
+  font-size: 13px;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -901,11 +914,11 @@ dialog::backdrop {
   margin-top: 24px;
 }
 .output h3 {
-  font-size: 12px;
+  font-size: 14px;
 }
 .code-editor {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   min-height: 330px;
   tab-size: 2;
   background: var(--surface-2);
@@ -918,7 +931,7 @@ dialog::backdrop {
   border-bottom: 0;
 }
 .prompt-card p {
-  font-size: 12px;
+  font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 13px 0;
@@ -933,7 +946,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
 }
 .loading {
@@ -963,11 +976,11 @@ dialog::backdrop {
   color: var(--muted);
 }
 .scope-label {
-  font-size: 10px;
+  font-size: 12px;
   margin-bottom: 18px;
 }
 .warning-list {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.8;
   color: var(--warn-text);
   padding-left: 18px;
@@ -977,14 +990,99 @@ dialog::backdrop {
   border-top: 1px solid var(--line);
   margin: 24px 0;
 }
+.report {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+}
+.report-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.report-head h3 {
+  margin: 0;
+}
+.report-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.report-callout {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.report-callout.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-bg);
+  color: var(--warn-text);
+}
+.report-callout.bad {
+  background: var(--bad-bg);
+  border-color: var(--bad-border);
+  color: var(--bad-text);
+}
+.report-callout.note {
+  background: var(--surface-2);
+}
+.report-callout ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.plan-steps {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  max-height: 520px;
+  overflow: auto;
+}
 .plan-step {
-  font-size: 11px;
-  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line-soft);
   padding: 10px 0;
-  font-family: ui-monospace, monospace;
 }
 .plan-step:last-child {
   border: 0;
+}
+.plan-step-id {
+  color: var(--faint);
+  font-size: 12px;
+  min-width: 3.5em;
+}
+.plan-step-text {
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+}
+.plan-step-reason {
+  flex-basis: 100%;
+  padding-left: calc(3.5em + 12px);
+  color: var(--warn-text);
+  font-size: 12px;
+}
+.report-next {
+  margin: 0 0 12px;
+}
+.raw-output summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.raw-output pre {
+  margin: 10px 0 0;
+}
+.field-hint {
+  color: var(--warn-text);
+  font-weight: 550;
 }
 @media (min-width: 1500px) {
   main {
@@ -1052,8 +1150,9 @@ dialog::backdrop {
   }
   .sidebar nav a {
     white-space: nowrap;
-    padding: 9px;
-    font-size: 10px;
+    padding: 9px 12px;
+    min-height: 44px;
+    font-size: 13px;
     margin: 0;
   }
   .sidebar nav a > span:first-child {
@@ -1145,14 +1244,25 @@ dialog::backdrop {
     grid-template-columns: 1fr;
   }
   .page-footer {
-    font-size: 9px;
+    font-size: 12px;
   }
   .editor-dialog,
   .review-dialog {
     padding: 22px;
   }
   .topbar .quiet {
-    font-size: 10px;
+    font-size: 13px;
+  }
+}
+@media (max-height: 640px) and (min-width: 761px) {
+  .sidebar {
+    padding-top: 20px;
+  }
+  .brand {
+    margin-bottom: 20px;
+  }
+  .sidebar-footer {
+    padding-top: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

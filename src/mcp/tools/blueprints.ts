@@ -242,6 +242,13 @@ export const blueprintTools = [
     input: z.object({
       plan_id: z.string().max(40),
       guild_id: guildIdInput.describe('Must match the plan, as a guard against applying the wrong plan.'),
+      blueprint_hash: z
+        .string()
+        .regex(/^[a-f0-9]{32}$/)
+        .optional()
+        .describe(
+          'The hash validate_blueprint returns for the blueprint you reviewed. When given, apply refuses unless the plan was made from exactly that blueprint.',
+        ),
       continue_on_error: z
         .boolean()
         .default(false)
@@ -261,6 +268,7 @@ export const blueprintTools = [
       const result = await call.app.blueprints.apply({
         planId: a.plan_id,
         guildId: a.guild_id,
+        blueprintHash: a.blueprint_hash,
         clientId: call.caller.clientId,
         canDestroy: call.caller.scopes.has('destructive'),
         continueOnError: a.continue_on_error,

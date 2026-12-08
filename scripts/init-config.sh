@@ -4,6 +4,7 @@
 #
 #   sh scripts/init-config.sh
 #   sh scripts/init-config.sh --guilds 123456789012345678 --bind 192.168.1.20 --host steward.lan
+#   sh scripts/init-config.sh --no-mcp-auth     # MCP without a token (loopback or trusted LAN only)
 #
 # The Discord token is never passed on the command line (it would land in your
 # shell history); paste it into .env afterwards, or set DISCORD_TOKEN in the
@@ -15,12 +16,14 @@ cd "$(dirname "$0")/.."
 GUILDS=""
 BIND=""
 HOSTNAME_EXTRA=""
+NO_MCP_AUTH=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --guilds) GUILDS="$2"; shift 2 ;;
     --bind) BIND="$2"; shift 2 ;;
     --host) HOSTNAME_EXTRA="$2"; shift 2 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --no-mcp-auth) NO_MCP_AUTH=1; shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -30,13 +33,16 @@ if [ -e .env ]; then
   exit 1
 fi
 
-if command -v openssl >/dev/null 2>&1; then
-  TOKEN="stw_$(openssl rand -base64 36 | tr '+/' '-_' | tr -d '=\n')"
-elif command -v node >/dev/null 2>&1; then
-  TOKEN="$(node scripts/generate-token.mjs)"
-else
-  echo "need openssl or node to generate a token" >&2
-  exit 1
+TOKEN=""
+if [ -z "$NO_MCP_AUTH" ]; then
+  if command -v openssl >/dev/null 2>&1; then
+    TOKEN="stw_$(openssl rand -base64 36 | tr '+/' '-_' | tr -d '=\n')"
+  elif command -v node >/dev/null 2>&1; then
+    TOKEN="$(node scripts/generate-token.mjs)"
+  else
+    echo "need openssl or node to generate a token" >&2
+    exit 1
+  fi
 fi
 
 umask 077
@@ -52,7 +58,11 @@ set_var() {
   rm -f "$tmp"
 }
 
-set_var MCP_AUTH_TOKEN "$TOKEN"
+if [ -n "$NO_MCP_AUTH" ]; then
+  set_var MCP_AUTH none
+else
+  set_var MCP_AUTH_TOKEN "$TOKEN"
+fi
 [ -n "${DISCORD_TOKEN:-}" ] && set_var DISCORD_TOKEN "$DISCORD_TOKEN"
 [ -n "$GUILDS" ] && set_var DISCORD_GUILD_IDS "$GUILDS"
 if [ -n "$BIND" ]; then
@@ -67,8 +77,14 @@ chmod 600 .env
 
 echo "Wrote .env (mode 600)."
 echo
-echo "MCP token for your client (also in .env as MCP_AUTH_TOKEN):"
-echo "  $TOKEN"
+if [ -n "$NO_MCP_AUTH" ]; then
+  echo "MCP_AUTH=none: /mcp accepts requests without a token. Anyone who can reach"
+  echo "the port can use every tool the bot is allowed to use; keep it on loopback"
+  echo "or a trusted LAN."
+else
+  echo "MCP token for your client (also in .env as MCP_AUTH_TOKEN):"
+  echo "  $TOKEN"
+fi
 echo
 echo "Next:"
 [ -z "${DISCORD_TOKEN:-}" ] && echo "  - put your bot token in .env (DISCORD_TOKEN=...)"

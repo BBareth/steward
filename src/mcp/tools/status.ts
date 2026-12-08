@@ -103,6 +103,7 @@ export const statusTools = [
           allowed_for_you: !call.caller.guilds || call.caller.guilds.includes(id),
         })),
         modes: {
+          mcp_auth: config.mcpAuth,
           read_only: config.readOnly,
           destructive_tools: config.allowDestructive && !config.readOnly,
           welcome_and_join_roles: config.membersIntent,

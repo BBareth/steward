@@ -17,6 +17,12 @@ It is built for a **trusted LAN or VPN**:
   usual trade-off; across anything less trusted, terminate TLS in front of it.
 - Do not expose it to the internet. Authentication is a bearer token with
   failure throttling, not a hardened public API.
+- `MCP_AUTH=none` turns the bearer token off. The MCP endpoint then has the
+  same exposure as the dashboard: anyone who can reach the port can use every
+  tool the bot is allowed to use, as the credential `anonymous` with all
+  scopes. `READ_ONLY`, `ALLOW_DESTRUCTIVE`, `DISCORD_GUILD_IDS`, Host and
+  Origin validation still apply. Use it only on loopback or a trusted LAN/VPN;
+  steward logs a warning at startup when it is on.
 
 ## Layers
 
@@ -25,7 +31,7 @@ It is built for a **trusted LAN or VPN**:
 | Network | Loopback by default; you opt in to LAN/VPN exposure. |
 | `Host` validation | Requests whose `Host` is not in `MCP_ALLOWED_HOSTS` get `403`. Stops DNS rebinding: a web page cannot reach steward through a hostname it controls. |
 | `Origin` validation | Any request with a browser `Origin` not in `MCP_ALLOWED_ORIGINS` (empty by default) gets `403`. CLI agents send no `Origin`. |
-| Bearer token | Required on every `/mcp` request. Only the SHA-256 of each token is held, compared in constant time. 20 failures from one address in five minutes → `429` for that address. |
+| Bearer token | Required on every `/mcp` request unless `MCP_AUTH=none`. Only the SHA-256 of each token is held, compared in constant time. 20 failures from one address in five minutes → `429` for that address. |
 | Scopes | `read`, `write`, `destructive` per credential. Tools outside a credential's scopes are not even listed, and every handler checks again. |
 | Guilds | `DISCORD_GUILD_IDS` is a hard allowlist, checked before Discord is contacted. A credential can be limited further with its own `guilds`. Plans, history and results are only visible for allowed guilds. |
 | Modes | `READ_ONLY=true` removes every tool that changes Discord (and stops the welcome and panel handlers). `ALLOW_DESTRUCTIVE` is **off** by default. |

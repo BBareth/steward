@@ -11,7 +11,7 @@ import {
   writeListedRule,
 } from '../ops/automod.js';
 import type { OpContext, OpOutcome } from '../ops/journal.js';
-import { OperationError, runOperation } from '../ops/journal.js';
+import { OperationError, postWithNonce, runOperation } from '../ops/journal.js';
 import { bucketMembers, channelOrderHolds, channelPositionUpdates, roleOrderPlan } from '../ops/ordering.js';
 import type { MappingKind, Store } from '../store.js';
 import { DiscordRequestError, RefusedChange, StewardError, safeErrorMessage } from '../util/errors.js';
@@ -515,14 +515,12 @@ export class PlanExecutor {
       case 'post_message': {
         const channelId = this.resolve(step.channel, 'channel');
         const body = buildMessageBody(step.content);
-        const out = await runOperation(ctx, {
-          action: 'post_message',
+        const out = await postWithNonce(ctx, {
           resourceKind: 'message',
           resourceKey: step.key,
-          targetId: channelId,
+          channelId,
           summary: step.summary,
-          // The nonce makes Discord return the first message instead of posting twice.
-          idempotent: true,
+          body,
           recordMatch: {
             kind: 'message',
             key: step.key,
@@ -530,12 +528,7 @@ export class PlanExecutor {
             payloadHash: step.payloadHash,
             fingerprint: messageFingerprint(body),
           },
-          run: (_reason, opId) =>
-            adapter.sendMessage(channelId, { ...body, nonce: opId.slice(0, 25), enforce_nonce: true }),
-          resultId: (m) => m.id,
         });
-        if (out.status !== 'succeeded')
-          throw new StewardError('internal', 'message post returned no message');
         store.setManagedMessage({
           guildId: g,
           key: step.key,
@@ -827,13 +820,12 @@ export class PlanExecutor {
       this.track(r, out, step.messageId);
       messageId = step.messageId;
     } else {
-      const out = await runOperation(ctx, {
-        action: 'post_message',
+      const out = await postWithNonce(ctx, {
         resourceKind: 'role_panel',
         resourceKey: step.key,
-        targetId: channelId,
+        channelId,
         summary: step.summary,
-        idempotent: true,
+        body,
         recordMatch: {
           kind: 'panel',
           key: step.key,
@@ -841,11 +833,7 @@ export class PlanExecutor {
           fingerprint: messageFingerprint(body),
           panel: { id: panelId, ...content },
         },
-        run: (_reason, opId) =>
-          adapter.sendMessage(channelId, { ...body, nonce: opId.slice(0, 25), enforce_nonce: true }),
-        resultId: (m) => m.id,
       });
-      if (out.status !== 'succeeded') throw new StewardError('internal', 'panel post returned no message');
       this.track(r, out, out.result.id);
       messageId = out.result.id;
     }

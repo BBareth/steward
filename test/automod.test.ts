@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import YAML from 'yaml';
+import { P } from '../src/discord/permissions.js';
 import type { AutoModRuleInfo, AutoModWriteBody } from '../src/discord/types.js';
 import type { TestEnv } from './helpers/env.js';
 import { makeEnv } from './helpers/env.js';
@@ -253,6 +254,43 @@ describe('AutoMod rules Discord keeps for itself', () => {
     expect(result.status).toBe('applied');
     expect(env.adapter.automod.has(id)).toBe(false);
     expect(env.store.getMapping(env.guildId, 'automod', 'spam')).toBeUndefined();
+  });
+});
+
+describe('AutoMod rules the bot cannot read', () => {
+  test('without Manage Server, a mapped rule is reported as unreadable, not missing, and nothing is created', async () => {
+    env = makeEnv();
+    const bp = {
+      version: 1,
+      automod: [
+        { key: 'spam', name: 'Spam', trigger: { type: 'spam' }, actions: [{ type: 'block_message' }] },
+        {
+          key: 'words',
+          name: 'Words',
+          trigger: { type: 'keyword', keywords: ['x'] },
+          actions: [{ type: 'block_message' }],
+        },
+      ],
+    };
+    await planAndApply(env, { ...bp, automod: [bp.automod[0]] });
+    env.adapter.roles.get(env.adapter.botRoleId)!.permissions =
+      P.ManageRoles | P.ManageChannels | P.ViewChannel | P.SendMessages | P.ReadMessageHistory;
+    const { body, notes } = await env.service.createPlan({
+      guildId: env.guildId,
+      blueprint: bp,
+      clientId: 't',
+    });
+    expect(body.warnings.map((w) => w.code)).not.toContain('mapped_resource_missing');
+    expect(body.unsupported).toEqual([expect.objectContaining({ code: 'automod_unreadable', ref: 'spam' })]);
+    // The new rule is still planned, blocked with the reason, and counted as blocked.
+    expect(body.steps.map((s) => [s.action, s.blocked])).toEqual([
+      ['create_automod', 'AutoMod needs Manage Server'],
+    ]);
+    expect(body.summary.blocked).toBe(1);
+    expect(body.readsAutomod).toBe(false);
+    expect(notes.join(' ')).toMatch(/AutoMod rules could not be read/);
+    const verify = await env.service.verify(env.guildId, { ...bp, automod: [bp.automod[0]] });
+    expect(verify.inSync).toBe(false);
   });
 });
 

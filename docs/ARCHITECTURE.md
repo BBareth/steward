@@ -146,7 +146,9 @@ Steps refer to resources by key and resolve them through the mapping table at
 the moment they run, so a channel created by step 12 has its ID available to
 step 13. New channels are created with their permission overwrites in the same
 request, so a private channel is never briefly public; overwrite changes on
-existing channels apply restrictive ones first. Reordering uses **slot fill**:
+existing channels send the bot's own access overwrite first (so a
+non-Administrator bot never locks itself out), then restrictive ones, then the
+rest. Reordering uses **slot fill**:
 the positions currently held by managed resources are reassigned in blueprint
 order, so an unmanaged channel between two managed ones stays where it is.
 

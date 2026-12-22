@@ -573,6 +573,23 @@ describe('hierarchy and permissions are checked before mutation', () => {
     bp.categories[0]!.name = 'Staff Room';
     expect((await planAndApply(env, bp)).result.status).toBe('applied');
   });
+
+  test('a bot without Administrator can make an existing channel private', async () => {
+    env = makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN });
+    const base = (access?: object) => ({
+      version: 1,
+      channels: [{ key: 'c', name: 'existing', ...(access ? { access } : {}) }],
+    });
+    expect((await planAndApply(env, base())).result.status).toBe('applied');
+    expect((await planAndApply(env, base({ private: true }))).result.status).toBe('applied');
+    const ch = env.adapter.channelByName('existing')!;
+    const botOw = ch.overwrites.find((o) => o.id === env.adapter.botRoleId)!;
+    expect(botOw.allow & P.ViewChannel).toBe(P.ViewChannel);
+    const puts = env.adapter.calls
+      .filter((c) => c.method === 'putOverwrite')
+      .map((c) => c.args[1] as { id: string });
+    expect(puts.map((o) => o.id)).toEqual([env.adapter.botRoleId, env.guildId]);
+  });
 });
 
 describe('community', () => {

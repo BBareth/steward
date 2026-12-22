@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A bot without Administrator can make an existing channel private again:
+  overwrite PUTs send the bot's own access first, then restrictive ones, then
+  the rest, instead of letting the `@everyone` deny lock the bot out mid-change.
+  `set_channel_permissions` now keeps the bot's access like the other channel
+  paths, merges with the bot's current overwrite when the caller did not list
+  it, and refuses a removal that would leave the bot unable to view the
+  channel.
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed

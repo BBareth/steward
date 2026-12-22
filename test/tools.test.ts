@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { P } from '../src/discord/permissions.js';
+import { botChannelPermissions, P } from '../src/discord/permissions.js';
 import type { Running } from './helpers/server.js';
 import { makeEnv } from './helpers/env.js';
+import { MemoryDiscordAdapter } from './helpers/memory-adapter.js';
 import { FULL_TOKEN, call, connect, startServer } from './helpers/server.js';
 
 let running: Running | undefined;
@@ -92,6 +93,105 @@ describe('channel tools', () => {
     expect(fromTool.allow & (P.ViewChannel | P.Connect)).toBe(P.ViewChannel | P.Connect);
     expect(fromTool.allow & fromTool.deny).toBe(0n);
     expect(fromTool.deny & P.SendMessages).toBe(0n);
+  });
+
+  test('a non-admin bot can make an existing channel private without losing its own access', async () => {
+    running = await startServer({}, makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN }));
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId: guild_id } = running.env;
+    const ch = d.addChannel({ name: 'existing' });
+    const access = await call(client, 'configure_channel_access', {
+      guild_id,
+      channel_id: ch.id,
+      private: true,
+    });
+    expect(access.isError).toBe(false);
+    const snap = await d.fetchSnapshot(guild_id);
+    expect(botChannelPermissions(snap, d.channels.get(ch.id)!) & P.ViewChannel).toBe(P.ViewChannel);
+    const puts = d.calls.filter((c) => c.method === 'putOverwrite').map((c) => c.args[1] as { id: string });
+    expect(puts.map((o) => o.id)).toEqual([d.botRoleId, guild_id]);
+  });
+
+  test('set_channel_permissions keeps a non-admin bot able to view the channel it hides', async () => {
+    running = await startServer({}, makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN }));
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId: guild_id } = running.env;
+    const ch = d.addChannel({ name: 'existing' });
+    const r = await call(client, 'set_channel_permissions', {
+      guild_id,
+      channel_id: ch.id,
+      overwrites: [{ role_id: guild_id, deny: ['ViewChannel'] }],
+    });
+    expect(r.isError).toBe(false);
+    const snap = await d.fetchSnapshot(guild_id);
+    expect(botChannelPermissions(snap, d.channels.get(ch.id)!) & P.ViewChannel).toBe(P.ViewChannel);
+    const puts = d.calls.filter((c) => c.method === 'putOverwrite').map((c) => c.args[1] as { id: string });
+    expect(puts.map((o) => o.id)).toEqual([d.botRoleId, guild_id]);
+  });
+
+  test('set_channel_permissions merges with the bot overwrite the caller did not list', async () => {
+    running = await startServer({}, makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN }));
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId: guild_id } = running.env;
+    const ch = d.addChannel({ name: 'existing' });
+    ch.overwrites = [
+      {
+        id: d.botRoleId,
+        type: 'role',
+        allow: P.ViewChannel | P.ManageChannels | P.SendMessages | P.AttachFiles,
+        deny: 0n,
+      },
+    ];
+    const r = await call(client, 'set_channel_permissions', {
+      guild_id,
+      channel_id: ch.id,
+      overwrites: [{ role_id: guild_id, deny: ['ViewChannel'] }],
+    });
+    expect(r.isError).toBe(false);
+    const botOw = d.channels.get(ch.id)!.overwrites.find((o) => o.id === d.botRoleId)!;
+    expect(botOw.allow & (P.ViewChannel | P.ManageRoles | P.AttachFiles)).toBe(
+      P.ViewChannel | P.ManageRoles | P.AttachFiles,
+    );
+  });
+
+  test('set_channel_permissions refuses a removal that would blind the bot', async () => {
+    running = await startServer({}, makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN }));
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId: guild_id } = running.env;
+    const ch = d.addChannel({ name: 'existing' });
+    ch.overwrites = [
+      { id: guild_id, type: 'role', allow: 0n, deny: P.ViewChannel },
+      {
+        id: d.botRoleId,
+        type: 'role',
+        allow: P.ViewChannel | P.ManageChannels | P.SendMessages,
+        deny: 0n,
+      },
+    ];
+    const r = await call<{ error: { code: string } }>(client, 'set_channel_permissions', {
+      guild_id,
+      channel_id: ch.id,
+      remove_target_ids: [d.botRoleId],
+    });
+    expect(r.isError).toBe(true);
+    expect(r.data.error.code).toBe('precondition_failed');
+    expect(d.channels.get(ch.id)!.overwrites.some((o) => o.id === d.botRoleId)).toBe(true);
+  });
+
+  test('set_channel_permissions leaves an Administrator bot unchanged', async () => {
+    const { client, d, guild_id } = await setup();
+    const ch = d.addChannel({ name: 'existing' });
+    ch.overwrites = [
+      { id: guild_id, type: 'role', allow: 0n, deny: P.ViewChannel },
+      { id: d.botRoleId, type: 'role', allow: P.ViewChannel, deny: 0n },
+    ];
+    const r = await call(client, 'set_channel_permissions', {
+      guild_id,
+      channel_id: ch.id,
+      remove_target_ids: [d.botRoleId],
+    });
+    expect(r.isError).toBe(false);
+    expect(d.channels.get(ch.id)!.overwrites.some((o) => o.id === d.botRoleId)).toBe(false);
   });
 
   test('read-only preset and permission check agree', async () => {

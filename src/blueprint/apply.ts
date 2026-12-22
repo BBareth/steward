@@ -1,5 +1,6 @@
 import type { DiscordAdapter } from '../discord/adapter.js';
 import type { ChannelWriteBody, GuildSnapshot, GuildWriteBody } from '../discord/types.js';
+import { orderOverwrites } from '../features/access.js';
 import { assertSelfAssignable, buildPanelMessage } from '../features/role-panels.js';
 import { buildMessageBody, messageFingerprint } from '../features/messages.js';
 import type { Logger } from '../logger.js';
@@ -356,10 +357,15 @@ export class PlanExecutor {
         return;
       }
       case 'set_overwrites': {
-        // Restrictions first, so a channel being made private is never briefly
-        // more open than either its old or its new state.
-        const puts = this.overwriteBody(step.put).sort(
-          (a, b) => Number(BigInt(b.deny) !== 0n) - Number(BigInt(a.deny) !== 0n),
+        const puts = orderOverwrites(
+          await this.snapshot(),
+          step.put.map((o) => ({
+            id: o.type === 'member' ? o.target.slice('member:'.length) : this.resolve(o.target, 'role'),
+            type: o.type,
+            allow: BigInt(o.allow),
+            deny: BigInt(o.deny),
+          })),
+          { isTarget: (o, t) => o.id === t.id && o.type === t.type },
         );
         for (const o of puts) {
           this.track(
@@ -369,17 +375,12 @@ export class PlanExecutor {
               resourceKind: 'overwrite',
               resourceKey: step.key,
               targetId: step.channelId,
-              summary: `${step.summary}: set overwrite for ${o.type === 1 ? 'member' : 'role'} ${o.id}`,
+              summary: `${step.summary}: set overwrite for ${o.type} ${o.id}`,
               idempotent: true,
               run: (reason) =>
                 adapter.putOverwrite(
                   step.channelId,
-                  {
-                    id: o.id,
-                    type: o.type === 1 ? 'member' : 'role',
-                    allow: BigInt(o.allow),
-                    deny: BigInt(o.deny),
-                  },
+                  { id: o.id, type: o.type, allow: o.allow, deny: o.deny },
                   reason,
                 ),
             }),

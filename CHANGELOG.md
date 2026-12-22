@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- `map_resource` now settles uncertain create operations for that guild, kind
+  and key, and reconciliation never overrides a mapping chosen by the user.
+  Binding an ambiguous create's key no longer gets rebound to the leftover
+  duplicate on the next plan.
 - Write and destructive tools now hold the guild lock around the whole call —
   snapshot, checks and writes — instead of reading a snapshot before waiting
   for it. A channel another change made private is no longer published again

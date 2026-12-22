@@ -422,6 +422,20 @@ describe('failures, retries and interruptions', () => {
     expect(result.status).toBe('partial');
   });
 
+  test('reconciliation never overrides a mapping the user chose', async () => {
+    env = makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN & ~P.ViewAuditLog });
+    const chosen = env.adapter.addChannel({ name: 'media' });
+    env.adapter.inject('createChannel', 'timeout_after');
+    const bp = { version: 1, channels: [{ key: 'media', name: 'media' }] };
+    const { result } = await planAndApply(env, bp);
+    expect(result.steps[0]!.status).toBe('uncertain');
+    // Simulate a manual binding that left the operation uncertain (older versions).
+    env.store.setMapping(env.guildId, 'channel', 'media', chosen.id, 'manual');
+    const replan = await env.service.createPlan({ guildId: env.guildId, blueprint: bp, clientId: 't' });
+    expect(env.store.getMapping(env.guildId, 'channel', 'media')?.discordId).toBe(chosen.id);
+    expect(replan.notes.join(' ')).toMatch(/already mapped/);
+  });
+
   test('idempotent requests are retried after a 5xx', async () => {
     env = makeEnv();
     await planAndApply(env, SMALL);

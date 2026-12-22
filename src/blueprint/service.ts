@@ -158,6 +158,19 @@ export class BlueprintService {
       const m = JSON.parse(op.matchJson) as Record<string, unknown> & { kind: string; startedAt: number };
       try {
         if ((m.kind === 'role' || m.kind === 'channel' || m.kind === 'automod') && op.resourceKey) {
+          const existing = store.getMapping(guildId, m.kind as MappingKind, op.resourceKey);
+          if (existing) {
+            // A binding the user chose after the outcome went uncertain is
+            // authoritative; never replace it with a guess from the duplicates.
+            store.finishOperation(op.id, 'recovered', {
+              targetId: existing.discordId,
+              resultJson: JSON.stringify({ id: existing.discordId, via: 'mapping' }),
+            });
+            notes.push(
+              `interrupted create of ${m.kind} "${op.resourceKey}" is already mapped to ${existing.discordId}; kept that mapping`,
+            );
+            continue;
+          }
           const res = await reconcileCreate(adapter, store, guildId, op.id, m.startedAt, m as never);
           if ('found' in res) {
             store.setMapping(guildId, m.kind as MappingKind, op.resourceKey, res.found, 'recovered');

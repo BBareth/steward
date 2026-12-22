@@ -192,7 +192,8 @@ goes through `runOperation`:
      Audit Log) for a resource with the same name, type and parent created
      after the request started and not bound to any key. Found once: adopted, `recovered`. Not
      found: sent once more. Found several times: `uncertain`, and the run stops
-     — steward will not guess. `map_resource` resolves it.
+     — steward will not guess. `map_resource` resolves it and settles the
+     uncertain create; reconciliation never overrides an existing mapping.
 5. If the process dies mid-request, startup marks `in_progress` rows
    `uncertain` and running plans `interrupted`. The next `plan_blueprint` for
    that guild reconciles them the same way (including interrupted message and

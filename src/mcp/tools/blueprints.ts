@@ -365,6 +365,7 @@ export const blueprintTools = [
       }
       const previous = store.findMappingById(a.guild_id, a.kind, a.discord_id);
       store.setMapping(a.guild_id, a.kind, a.key, a.discord_id, 'manual');
+      store.settleUncertainCreates(a.guild_id, a.kind, a.key, a.discord_id);
       return {
         bound: true,
         key: a.key,

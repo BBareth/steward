@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-22
+
+### Security
+- Dependencies updated to clear every open `npm audit` advisory. At runtime
+  that is `ws` (memory exhaustion by the server it connects to, which for
+  steward is Discord), and `hono` and `@hono/node-server`, which come with the
+  MCP packages. steward used none of the affected hono features. The two
+  critical ones, `vite` and `cross-spawn`, are development tools and were never
+  in the image.
+
+### Changed
+- `@modelcontextprotocol/server` 2.3 → 2.6 and `@modelcontextprotocol/node`
+  2.1.1 → 2.1.3. The tools and their schemas are unchanged.
+
 ## [0.5.2] - 2026-12-22
 
 ### Fixed
@@ -266,7 +280,8 @@ First release, published as `ghcr.io/bbareth/steward:0.1.0`.
   the newest release only), and how to update a deployment that is a plain
   copy of the source.
 
-[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/BBareth/steward/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/BBareth/steward/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/BBareth/steward/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/BBareth/steward/compare/v0.4.0...v0.5.0

@@ -580,9 +580,7 @@ export const channelTools = [
             `removing overwrite(s) ${a.remove_target_ids.join(', ')} would leave the bot unable to view #${ch.name}`,
           );
       }
-      const ordered = orderOverwrites(s, list, {
-        isTarget: (o, t) => o.id === t.id && o.type === t.type,
-      });
+      const ordered = orderOverwrites(s, list, (o, bot) => o.id === bot.id);
       const ops: string[] = [];
       const ctx = opContext(call, a.guild_id, a.reason);
       for (const o of ordered) {
@@ -645,9 +643,7 @@ export const channelTools = [
         };
       });
       checkOverwriteGrant(s, ch, merged);
-      const ordered = orderOverwrites(s, merged, {
-        isTarget: (o, t) => o.id === t.id && o.type === t.type,
-      });
+      const ordered = orderOverwrites(s, merged, (o, bot) => o.id === bot.id);
       const ctx = opContext(call, a.guild_id, a.reason);
       const ops: string[] = [];
       for (const o of ordered) {

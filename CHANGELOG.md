@@ -5,35 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
 ### Fixed
-- `prune.automod` now emits a plan warning when the bot lacks Manage Server
-  (AutoMod rules cannot be read) instead of silently doing nothing, and the
-  plan no longer says "Nothing to do: the server already matches the
-  blueprint" in that case.
-- After a crash, `get_apply_status` reports `interrupted` for an interrupted
-  plan (with its recorded finish time) instead of `running` from the stale
-  persisted result. This also covers plans stored that way by older versions.
-- Two blueprint entries can no longer claim the same Discord ID: an entry
-  whose key is already mapped to that ID is refused in either order with the
-  existing "claimed by two blueprint entries" error. Renaming a key with an
-  explicit `id:` still works when the old key is no longer in the blueprint.
-- `map_resource` now settles uncertain create operations for that guild, kind
-  and key, and reconciliation never overrides a mapping chosen by the user.
-  Binding an ambiguous create's key no longer gets rebound to the leftover
-  duplicate on the next plan.
-- Write and destructive tools now hold the guild lock around the whole call —
-  snapshot, checks and writes — instead of reading a snapshot before waiting
-  for it. A channel another change made private is no longer published again
-  by a waiting read-only update, and two concurrent keyed creates no longer
-  orphan a second channel, role or AutoMod rule. Dashboard prompt tools and
-  read tools stay lock-free, and `apply_plan` keeps its own zero-wait lock.
-- A bot without Administrator can make an existing channel private again:
-  overwrite PUTs send the bot's own access first, then restrictive ones, then
-  the rest, instead of letting the `@everyone` deny lock the bot out mid-change.
-  `set_channel_permissions` now keeps the bot's access like the other channel
-  paths, merges with the bot's current overwrite when the caller did not list
-  it, and refuses a removal that would leave the bot unable to view the
-  channel.
+- A bot without Administrator can make an existing channel private again.
+  Overwrites were sent restrictions first, so denying `@everyone` hid the
+  channel from the bot before its own access was in place. Its own access now
+  goes first, in plans, `configure_channel_access` and
+  `set_channel_permissions`.
+- `set_channel_permissions` no longer locks the bot out of a channel it hides,
+  and refuses to remove an overwrite the bot needs to see the channel.
+- Tools that write hold the server's lock from reading its state to the last
+  request. Before, a change that had waited for another one worked from the
+  state before it: a channel just made private could become public again, and
+  two creates with the same key both went through.
+- `map_resource` settles an ambiguous create for good. The next plan could
+  bind the key to the leftover duplicate instead.
+- Two blueprint entries can no longer claim the same Discord ID, whichever
+  comes first.
+- `get_apply_status` reports an apply cut off by a crash as `interrupted`
+  instead of `running`, also for plans stored by older versions.
+- `prune.automod` warns when the bot lacks Manage Server and cannot read the
+  rules, instead of saying the server already matches.
 
 ## [0.5.1] - 2026-12-08
 
@@ -273,7 +266,8 @@ First release, published as `ghcr.io/bbareth/steward:0.1.0`.
   the newest release only), and how to update a deployment that is a plain
   copy of the source.
 
-[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/BBareth/steward/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/BBareth/steward/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/BBareth/steward/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/BBareth/steward/compare/v0.3.0...v0.4.0

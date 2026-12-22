@@ -119,23 +119,19 @@ export function withBotAccess<T extends { allow: bigint; deny: bigint }>(
 }
 
 /**
- * Order overwrites for separate PUT requests. A bot without Administrator
- * must send its own access first: a deny of @everyone View Channel sent first
- * would hide the channel from the bot and the next PUT would get a 403. Then
- * come restrictive overwrites (so a channel is never briefly more open than
- * either state), then the rest. Administrator bots keep the old order: hiding
- * a channel cannot lock them out.
+ * Order overwrites that are sent one request at a time. A bot without
+ * Administrator grants itself access first: once @everyone is denied View
+ * Channel it can no longer see the channel to do so. Then restrictions, so a
+ * channel being made private is never briefly more open than either its old or
+ * its new state, then the rest.
  */
 export function orderOverwrites<T extends { allow: bigint; deny: bigint }>(
   snapshot: GuildSnapshot,
   overwrites: readonly T[],
-  targets: { isTarget: (o: T, target: OverwriteTarget) => boolean },
+  isTarget: (o: T, target: OverwriteTarget) => boolean,
 ): T[] {
-  const restrictiveFirst = (list: readonly T[]) =>
-    [...list].sort((a, b) => Number(b.deny !== 0n) - Number(a.deny !== 0n));
-  if (botStanding(snapshot).isAdmin) return restrictiveFirst(overwrites);
-  const botTarget = botOverwriteTarget(snapshot);
-  const rank = (o: T) => (targets.isTarget(o, botTarget) ? 0 : o.deny !== 0n ? 1 : 2);
+  const bot = botStanding(snapshot).isAdmin ? null : botOverwriteTarget(snapshot);
+  const rank = (o: T) => (bot && isTarget(o, bot) ? 0 : o.deny !== 0n ? 1 : 2);
   return [...overwrites].sort((a, b) => rank(a) - rank(b));
 }
 

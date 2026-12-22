@@ -492,6 +492,13 @@ describe('other bots', () => {
 });
 
 describe('guild locking', () => {
+  test('every tool that writes says whether it holds the guild lock', () => {
+    const undeclared = ALL_TOOLS.filter((t) => t.scope === 'write' || t.scope === 'destructive')
+      .filter((t) => t.locksGuild === undefined)
+      .map((t) => t.name);
+    expect(undeclared).toEqual([]);
+  });
+
   test('a write tool waits for the guild lock before reading the channel it changes', async () => {
     running = await startServer();
     const client = await connect(running.url, FULL_TOKEN);

@@ -343,6 +343,12 @@ class Planner {
     }
     if (mapping) {
       if (exists(mapping.discordId)) {
+        if (this.claimed.has(`${kind}:${mapping.discordId}`)) {
+          throw new StewardError(
+            'precondition_failed',
+            `${describe} id ${mapping.discordId} is claimed by two blueprint entries`,
+          );
+        }
         this.claimed.add(`${kind}:${mapping.discordId}`);
         return mapping.discordId;
       }

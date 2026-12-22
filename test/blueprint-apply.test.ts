@@ -151,6 +151,42 @@ describe('idempotency and preservation', () => {
     expect(env.adapter.roles.get(id)!.name).toBe('Mods');
   });
 
+  test('two blueprint entries cannot claim the same Discord ID in either order', async () => {
+    env = makeEnv();
+    await planAndApply(env, { version: 1, roles: [{ key: 'b', name: 'B' }] });
+    const id = env.store.getMapping(env.guildId, 'role', 'b')!.discordId;
+    for (const roles of [
+      [
+        { key: 'a', name: 'A', id },
+        { key: 'b', name: 'B' },
+      ],
+      [
+        { key: 'b', name: 'B' },
+        { key: 'a', name: 'A', id },
+      ],
+    ]) {
+      await expect(
+        env.service.createPlan({ guildId: env.guildId, blueprint: { version: 1, roles }, clientId: 't' }),
+      ).rejects.toMatchObject({
+        code: 'precondition_failed',
+        message: `role id ${id} is claimed by two blueprint entries`,
+      });
+    }
+  });
+
+  test('renaming a key to an explicit id still works when the old key is no longer in the blueprint', async () => {
+    env = makeEnv();
+    await planAndApply(env, { version: 1, roles: [{ key: 'old', name: 'Mod' }] });
+    const id = env.store.getMapping(env.guildId, 'role', 'old')!.discordId;
+    const { result } = await planAndApply(env, {
+      version: 1,
+      roles: [{ key: 'new', name: 'Mod', id }],
+    });
+    expect(result.status).toBe('applied');
+    expect(env.store.getMapping(env.guildId, 'role', 'new')?.discordId).toBe(id);
+    expect(env.store.getMapping(env.guildId, 'role', 'old')).toBeUndefined();
+  });
+
   test('ordering puts managed channels in blueprint order and leaves unmanaged ones in their slots', async () => {
     env = makeEnv();
     await planAndApply(env, SMALL);

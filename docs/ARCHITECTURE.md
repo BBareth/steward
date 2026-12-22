@@ -198,6 +198,9 @@ goes through `runOperation`:
    `uncertain` and running plans `interrupted`. The next `plan_blueprint` for
    that guild reconciles them the same way (including interrupted message and
    panel posts, matched by author, time and content) before computing anything.
+   With no active run, `get_apply_status` treats the plan record's status as
+   authoritative, so an interrupted plan is reported as `interrupted` with its
+   recorded finish time even when its stored result still said `running`.
 
 ## Feature runtime
 

@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- After a crash, `get_apply_status` reports `interrupted` for an interrupted
+  plan (with its recorded finish time) instead of `running` from the stale
+  persisted result. This also covers plans stored that way by older versions.
 - Two blueprint entries can no longer claim the same Discord ID: an entry
   whose key is already mapped to that ID is refused in either order with the
   existing "claimed by two blueprint entries" error. Renaming a key with an

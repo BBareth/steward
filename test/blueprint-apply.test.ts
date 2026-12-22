@@ -544,6 +544,55 @@ describe('failures, retries and interruptions', () => {
     ).rejects.toMatchObject({ code: 'conflict' });
     store2.close();
   });
+
+  test('after a crash the plan record is authoritative for apply status and finished_at', async () => {
+    env = makeEnv();
+    env.adapter.inject('createChannel', 'hang_after', {
+      when: (args) => (args[1] as { name: string }).name === 'two',
+    });
+    const { record } = await env.service.createPlan({
+      guildId: env.guildId,
+      blueprint: {
+        version: 1,
+        channels: [
+          { key: 'one', name: 'one' },
+          { key: 'two', name: 'two' },
+        ],
+      },
+      clientId: 't',
+    });
+    await env.service.apply({
+      planId: record.id,
+      guildId: env.guildId,
+      clientId: 't',
+      canDestroy: false,
+      continueOnError: false,
+      acceptBlocked: false,
+      waitSeconds: 0,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    const store2 = new Store(env.dbPath);
+    store2.markInterrupted();
+    const service2 = new BlueprintService({
+      store: store2,
+      adapter: env.adapter,
+      logger: silentLogger,
+      locks: new (await import('../src/ops/locks.js')).GuildLocks(),
+      backoffMs: 0,
+      config: { planTtlMinutes: 30, applyWaitSeconds: 30, membersIntent: true, allowDestructive: true },
+    });
+    const status = service2.applyStatus(record.id);
+    expect(status.running).toBe(false);
+    expect(status.record.status).toBe('interrupted');
+    expect(status.result?.status).toBe('interrupted');
+    expect(status.result?.finishedAt).toBeTruthy();
+    // A plan stored this way by an older version, without a finished_at.
+    store2.db.prepare('UPDATE plans SET finished_at = NULL WHERE id = ?').run(record.id);
+    const old = service2.applyStatus(record.id);
+    expect(old.result?.status).toBe('interrupted');
+    expect(old.result?.finishedAt).toBeTruthy();
+    store2.close();
+  });
 });
 
 describe('hierarchy and permissions are checked before mutation', () => {

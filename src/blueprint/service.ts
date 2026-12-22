@@ -469,11 +469,22 @@ export class BlueprintService {
     const active = this.active.get(planId);
     const record = this.getPlan(planId).record;
     if (active) return { record, result: structuredClone(active.executor.result), running: true };
-    return {
-      record,
-      result: record.resultJson ? (JSON.parse(record.resultJson) as ApplyResult) : null,
-      running: false,
-    };
+    const stored = record.resultJson ? (JSON.parse(record.resultJson) as ApplyResult) : null;
+    if (!stored || !Array.isArray(stored.steps)) return { record, result: stored, running: false };
+    // With no active run the plan record is authoritative: a crash leaves the
+    // persisted executor result saying "running" after startup marked the plan
+    // interrupted (including plans stored that way by older versions).
+    if (
+      record.status === 'applied' ||
+      record.status === 'partial' ||
+      record.status === 'failed' ||
+      record.status === 'interrupted'
+    )
+      stored.status = record.status;
+    if (stored.status !== 'running' && !stored.finishedAt) {
+      stored.finishedAt = record.finishedAt ?? record.appliedAt ?? stored.startedAt ?? record.createdAt;
+    }
+    return { record, result: stored, running: false };
   }
 
   /** Stop starting new steps and wait (bounded) for running applies to reach a step boundary. */

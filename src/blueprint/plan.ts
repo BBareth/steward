@@ -36,7 +36,7 @@ import {
 import type { AutoModRuleInfo, ChannelInfo, ChannelKind, GuildSnapshot, RoleInfo } from '../discord/types.js';
 import { CHANNEL_TYPE_NUMBERS } from '../discord/types.js';
 import type { OverwriteSpec, OverwriteTarget } from '../features/access.js';
-import { expandAccess, mergeOverwrites, withBotAccess } from '../features/access.js';
+import { expandAccess, mergeOverwrites, orderOverwrites, withBotAccess } from '../features/access.js';
 import { channelKindNeedsCommunity, waitsForCommunity } from '../features/community.js';
 import { buildMessageBody, parseColor } from '../features/messages.js';
 import { automodPatch, automodWriteBody, unmodelledActions } from '../ops/automod.js';
@@ -343,6 +343,12 @@ class Planner {
     }
     if (mapping) {
       if (exists(mapping.discordId)) {
+        if (this.claimed.has(`${kind}:${mapping.discordId}`)) {
+          throw new StewardError(
+            'precondition_failed',
+            `${describe} id ${mapping.discordId} is claimed by two blueprint entries`,
+          );
+        }
         this.claimed.add(`${kind}:${mapping.discordId}`);
         return mapping.discordId;
       }
@@ -934,7 +940,7 @@ class Planner {
 
       let overwritesChanged = false;
       if (specs) {
-        const put: OverwriteRef[] = [];
+        const put: OverwriteSpec[] = [];
         const remove: string[] = [];
         const owChanges: Change[] = [];
         const desiredIds = new Set<string>();
@@ -946,7 +952,7 @@ class Planner {
             ? cur.allow === s.allow && cur.deny === s.deny
             : targetId && s.allow === 0n && s.deny === 0n;
           if (!same) {
-            put.push(...this.toRefs([s]));
+            put.push(s);
             owChanges.push({
               field: `overwrite ${describeRef(s.target)}`,
               from: this.describeOverwrite(cur),
@@ -989,7 +995,9 @@ class Planner {
             action: 'set_overwrites',
             key: e.key,
             channelId: id,
-            put,
+            put: this.toRefs(
+              orderOverwrites(this.snap, put, (o, bot) => this.resolve(o.target, 'role') === bot.id),
+            ),
             remove,
             changes: owChanges,
             summary: `set ${put.length} and remove ${remove.length} permission overwrite(s) on ${e.kind === 'category' ? 'category ' : '#'}${ch.name}`,
@@ -1697,6 +1705,12 @@ class Planner {
               : undefined,
         });
       }
+    }
+    if (prune.automod && this.input.automodRules === null) {
+      this.warn(
+        'automod_unreadable',
+        'prune.automod is set, but the bot lacks Manage Server, so AutoMod rules could not be read and none will be pruned',
+      );
     }
     if (prune.automod && this.input.automodRules) {
       for (const r of this.input.automodRules) {

@@ -10,7 +10,7 @@ import {
 } from '../../discord/permissions.js';
 import type { ChannelInfo, ChannelKind, ChannelWriteBody, GuildSnapshot } from '../../discord/types.js';
 import { CHANNEL_TYPE_NUMBERS } from '../../discord/types.js';
-import { expandAccess, withBotAccess } from '../../features/access.js';
+import { botOverwriteTarget, expandAccess, orderOverwrites, withBotAccess } from '../../features/access.js';
 import { channelKindNeedsCommunity } from '../../features/community.js';
 import { runOperation } from '../../ops/journal.js';
 import { bucketMembers, channelGroup, channelPositionUpdates } from '../../ops/ordering.js';
@@ -30,7 +30,6 @@ import {
   requireFound,
   snapshotOf,
   snowflake,
-  withGuildLock,
 } from './common.js';
 
 const overwriteInput = z
@@ -183,6 +182,7 @@ export const channelTools = [
     description:
       'Create one channel or category. Permission overwrites are sent in the same request, so a private channel is never briefly public. For many channels at once, use a blueprint instead.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       name: z.string().min(1).max(100),
@@ -286,6 +286,7 @@ export const channelTools = [
     description:
       'Rename, retopic, move between categories (parent_id null moves it out), or change slowmode, NSFW, bitrate or user limit. Voice and stage channels also take region and video quality; text, announcement, forum and media channels take thread defaults; forum and media channels take tags, the default reaction, sort order and whether posts need a tag.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_id: snowflake,
@@ -447,22 +448,19 @@ export const channelTools = [
           : a.require_tag
             ? [rest, { flags }]
             : [{ flags }, rest];
-      const opIds = await withGuildLock(call, a.guild_id, async () => {
-        const ctx = opContext(call, a.guild_id, a.reason);
-        const ids: string[] = [];
-        for (const req of requests) {
-          const out = await runOperation(ctx, {
-            action: 'update_channel',
-            resourceKind: 'channel',
-            targetId: ch.id,
-            summary: `update #${ch.name}: ${Object.keys(req).join(', ')}`,
-            idempotent: true,
-            run: (reason) => call.app.adapter.editChannel(ch.id, req, reason),
-          });
-          ids.push(out.opId);
-        }
-        return ids;
-      });
+      const ctx = opContext(call, a.guild_id, a.reason);
+      const opIds: string[] = [];
+      for (const req of requests) {
+        const out = await runOperation(ctx, {
+          action: 'update_channel',
+          resourceKind: 'channel',
+          targetId: ch.id,
+          summary: `update #${ch.name}: ${Object.keys(req).join(', ')}`,
+          idempotent: true,
+          run: (reason) => call.app.adapter.editChannel(ch.id, req, reason),
+        });
+        opIds.push(out.opId);
+      }
       return {
         op_id: opIds[opIds.length - 1],
         ...(opIds.length > 1 ? { op_ids: opIds } : {}),
@@ -478,6 +476,7 @@ export const channelTools = [
     description:
       'Put channels that share a parent (or categories) in the given order. Only the listed channels move; others keep their slots. Text and voice channels sort separately in Discord, so list one kind at a time.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_ids: z.array(snowflake).min(2).max(100),
@@ -522,8 +521,9 @@ export const channelTools = [
     name: 'set_channel_permissions',
     title: 'Set permission overwrites',
     description:
-      "Set or remove permission overwrites on a channel or category. Each listed overwrite replaces that role's or member's overwrite entirely; others are untouched unless listed in remove_target_ids. Restrictive changes are applied first.",
+      "Set or remove permission overwrites on a channel or category. Each listed overwrite replaces that role's or member's overwrite entirely; others are untouched unless listed in remove_target_ids. A bot without Administrator keeps its own access; the bot's overwrite is sent first, then restrictive ones, then the rest.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_id: snowflake,
@@ -542,40 +542,71 @@ export const channelTools = [
         s.channels.find((c) => c.id === a.channel_id),
         `channel ${a.channel_id}`,
       );
-      const list = toOverwrites(s, a.overwrites);
-      checkNoOverlap(list);
-      if (list.length === 0 && a.remove_target_ids.length === 0)
+      const listed = toOverwrites(s, a.overwrites);
+      checkNoOverlap(listed);
+      if (listed.length === 0 && a.remove_target_ids.length === 0)
         throw new StewardError('invalid_argument', 'nothing to change');
+      const botTarget = botOverwriteTarget(s);
+      const isBotTarget = (o: { id: string; type: 'role' | 'member' }) =>
+        o.id === botTarget.id && o.type === botTarget.type;
+      const callerListedBot = listed.some(isBotTarget);
+      const currentBot = ch.overwrites.find(isBotTarget);
+      // Hiding the channel from @everyone needs the bot's own way in. When the
+      // caller did not list the bot's overwrite, start from its current one so
+      // the access merge keeps whatever else it already had.
+      const withCurrent =
+        !callerListedBot && currentBot
+          ? [
+              ...listed,
+              { id: currentBot.id, type: currentBot.type, allow: currentBot.allow, deny: currentBot.deny },
+            ]
+          : listed;
+      const withAccess = botAccess(s, ch.kind, withCurrent);
+      const list =
+        callerListedBot || !currentBot
+          ? withAccess
+          : withAccess.filter(
+              (o) => !isBotTarget(o) || o.allow !== currentBot.allow || o.deny !== currentBot.deny,
+            );
       checkOverwriteGrant(s, ch, list);
-      list.sort((x, y) => Number(y.deny !== 0n) - Number(x.deny !== 0n));
-      return withGuildLock(call, a.guild_id, async () => {
-        const ops: string[] = [];
-        const ctx = opContext(call, a.guild_id, a.reason);
-        for (const o of list) {
-          const out = await runOperation(ctx, {
-            action: 'put_overwrite',
-            resourceKind: 'overwrite',
-            targetId: ch.id,
-            summary: `#${ch.name}: set overwrite for ${o.type} ${o.id}`,
-            idempotent: true,
-            run: (reason) => call.app.adapter.putOverwrite(ch.id, o, reason),
-          });
-          ops.push(out.opId);
-        }
-        for (const id of a.remove_target_ids) {
-          const out = await runOperation(ctx, {
-            action: 'delete_overwrite',
-            resourceKind: 'overwrite',
-            targetId: ch.id,
-            summary: `#${ch.name}: remove overwrite for ${id}`,
-            idempotent: true,
-            notFoundIsSuccess: true,
-            run: (reason) => call.app.adapter.deleteOverwrite(ch.id, id, reason),
-          });
-          ops.push(out.opId);
-        }
-        return { op_ids: ops, set: list.length, removed: a.remove_target_ids.length };
-      });
+      if (a.remove_target_ids.length > 0) {
+        const final = new Map(ch.overwrites.map((o) => [o.id, o]));
+        for (const o of list) final.set(o.id, o);
+        for (const id of a.remove_target_ids) final.delete(id);
+        const after = { ...ch, overwrites: [...final.values()] };
+        if (!has(botChannelPermissions(s, after), P.ViewChannel))
+          throw new StewardError(
+            'precondition_failed',
+            `removing overwrite(s) ${a.remove_target_ids.join(', ')} would leave the bot unable to view #${ch.name}`,
+          );
+      }
+      const ordered = orderOverwrites(s, list, (o, bot) => o.id === bot.id);
+      const ops: string[] = [];
+      const ctx = opContext(call, a.guild_id, a.reason);
+      for (const o of ordered) {
+        const out = await runOperation(ctx, {
+          action: 'put_overwrite',
+          resourceKind: 'overwrite',
+          targetId: ch.id,
+          summary: `#${ch.name}: set overwrite for ${o.type} ${o.id}`,
+          idempotent: true,
+          run: (reason) => call.app.adapter.putOverwrite(ch.id, o, reason),
+        });
+        ops.push(out.opId);
+      }
+      for (const id of a.remove_target_ids) {
+        const out = await runOperation(ctx, {
+          action: 'delete_overwrite',
+          resourceKind: 'overwrite',
+          targetId: ch.id,
+          summary: `#${ch.name}: remove overwrite for ${id}`,
+          idempotent: true,
+          notFoundIsSuccess: true,
+          run: (reason) => call.app.adapter.deleteOverwrite(ch.id, id, reason),
+        });
+        ops.push(out.opId);
+      }
+      return { op_ids: ops, set: ordered.length, removed: a.remove_target_ids.length };
     },
   }),
 
@@ -585,6 +616,7 @@ export const channelTools = [
     description:
       'One-call presets: make a channel or category private to some roles, and/or read-only except for some roles (e.g. announcements). Merges with existing overwrites. A bot without Administrator keeps its own access.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_id: snowflake,
@@ -611,33 +643,31 @@ export const channelTools = [
         };
       });
       checkOverwriteGrant(s, ch, merged);
-      merged.sort((x, y) => Number(y.deny !== 0n) - Number(x.deny !== 0n));
-      return withGuildLock(call, a.guild_id, async () => {
-        const ctx = opContext(call, a.guild_id, a.reason);
-        const ops: string[] = [];
-        for (const o of merged) {
-          const out = await runOperation(ctx, {
-            action: 'put_overwrite',
-            resourceKind: 'overwrite',
-            targetId: ch.id,
-            summary: `#${ch.name}: access preset for ${o.id === s.guild.id ? '@everyone' : o.id}`,
-            idempotent: true,
-            run: (reason) => call.app.adapter.putOverwrite(ch.id, o, reason),
-          });
-          ops.push(out.opId);
-        }
-        const others = ch.overwrites.filter(
-          (o) => !merged.some((m) => m.id === o.id) && (o.allow & P.ViewChannel) !== 0n,
-        );
-        return {
-          op_ids: ops,
-          overwrites_set: merged.length,
-          warning:
-            a.private && others.length
-              ? `${others.length} other overwrite(s) still grant View Channel: ${others.map((o) => o.id).join(', ')}`
-              : undefined,
-        };
-      });
+      const ordered = orderOverwrites(s, merged, (o, bot) => o.id === bot.id);
+      const ctx = opContext(call, a.guild_id, a.reason);
+      const ops: string[] = [];
+      for (const o of ordered) {
+        const out = await runOperation(ctx, {
+          action: 'put_overwrite',
+          resourceKind: 'overwrite',
+          targetId: ch.id,
+          summary: `#${ch.name}: access preset for ${o.id === s.guild.id ? '@everyone' : o.id}`,
+          idempotent: true,
+          run: (reason) => call.app.adapter.putOverwrite(ch.id, o, reason),
+        });
+        ops.push(out.opId);
+      }
+      const others = ch.overwrites.filter(
+        (o) => !merged.some((m) => m.id === o.id) && (o.allow & P.ViewChannel) !== 0n,
+      );
+      return {
+        op_ids: ops,
+        overwrites_set: merged.length,
+        warning:
+          a.private && others.length
+            ? `${others.length} other overwrite(s) still grant View Channel: ${others.map((o) => o.id).join(', ')}`
+            : undefined,
+      };
     },
   }),
 
@@ -647,6 +677,7 @@ export const channelTools = [
     description:
       'Permanently delete a channel or category (its messages are lost; channels inside a deleted category are kept, uncategorised). confirm_name must equal the current name.',
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_id: snowflake,

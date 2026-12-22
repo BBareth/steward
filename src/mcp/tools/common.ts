@@ -51,43 +51,28 @@ export function untrusted(
     : { untrusted_text: text };
 }
 
-/** Run one Discord mutation under the guild lock, journaled. */
+/** Run one Discord mutation, journaled. The guild lock is held by executeTool. */
 export async function mutate<T>(
   call: CallContext,
   guildId: string,
   reason: string | undefined,
   spec: OpSpec<T>,
 ): Promise<OpOutcome<T>> {
-  const release = await call.app.locks.acquire(guildId, `${call.tool} (${call.caller.clientId})`);
-  try {
-    return await runOperation(
-      {
-        store: call.app.store,
-        adapter: call.app.adapter,
-        logger: call.app.logger,
-        guildId,
-        planId: null,
-        stepId: null,
-        tool: call.tool,
-        clientId: call.caller.clientId,
-        userReason: reason,
-        backoffMs: call.app.backoffMs,
-      },
-      spec,
-    );
-  } finally {
-    release();
-  }
-}
-
-/** Hold the guild lock across several mutations. */
-export async function withGuildLock<T>(call: CallContext, guildId: string, fn: () => Promise<T>): Promise<T> {
-  const release = await call.app.locks.acquire(guildId, `${call.tool} (${call.caller.clientId})`);
-  try {
-    return await fn();
-  } finally {
-    release();
-  }
+  return runOperation(
+    {
+      store: call.app.store,
+      adapter: call.app.adapter,
+      logger: call.app.logger,
+      guildId,
+      planId: null,
+      stepId: null,
+      tool: call.tool,
+      clientId: call.caller.clientId,
+      userReason: reason,
+      backoffMs: call.app.backoffMs,
+    },
+    spec,
+  );
 }
 
 export function opContext(call: CallContext, guildId: string, reason?: string) {

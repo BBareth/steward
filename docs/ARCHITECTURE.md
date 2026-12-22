@@ -64,6 +64,11 @@ MCP client asks for.
   the server's modes, and each handler checks scope and guild again. A tool
   missing from `tools/list` is unknown to the session; a listed tool still
   cannot run outside its guild allowlist.
+- Write and destructive tools that change guild state take the per-guild lock
+  around the whole handler, after scope, input and guild checks, so their
+  snapshot, pre-checks and writes see one consistent state. Read tools stay
+  lock-free, dashboard prompt tools never wait behind an apply, and
+  `apply_plan` takes the same lock itself with zero wait after its own checks.
 - Bodies are capped at 2 MiB (blueprints are capped at 1 MB of text).
 
 ## Discord connection
@@ -146,7 +151,9 @@ Steps refer to resources by key and resolve them through the mapping table at
 the moment they run, so a channel created by step 12 has its ID available to
 step 13. New channels are created with their permission overwrites in the same
 request, so a private channel is never briefly public; overwrite changes on
-existing channels apply restrictive ones first. Reordering uses **slot fill**:
+existing channels send the bot's own access overwrite first (so a
+non-Administrator bot never locks itself out), then restrictive ones, then the
+rest. Reordering uses **slot fill**:
 the positions currently held by managed resources are reassigned in blueprint
 order, so an unmanaged channel between two managed ones stays where it is.
 
@@ -185,11 +192,15 @@ goes through `runOperation`:
      Audit Log) for a resource with the same name, type and parent created
      after the request started and not bound to any key. Found once: adopted, `recovered`. Not
      found: sent once more. Found several times: `uncertain`, and the run stops
-     — steward will not guess. `map_resource` resolves it.
+     — steward will not guess. `map_resource` resolves it and settles the
+     uncertain create; reconciliation never overrides an existing mapping.
 5. If the process dies mid-request, startup marks `in_progress` rows
    `uncertain` and running plans `interrupted`. The next `plan_blueprint` for
    that guild reconciles them the same way (including interrupted message and
    panel posts, matched by author, time and content) before computing anything.
+   With no active run, `get_apply_status` treats the plan record's status as
+   authoritative, so an interrupted plan is reported as `interrupted` with its
+   recorded finish time even when its stored result still said `running`.
 
 ## Feature runtime
 

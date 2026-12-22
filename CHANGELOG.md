@@ -5,6 +5,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
+### Fixed
+- A bot without Administrator can make an existing channel private again.
+  Overwrites were sent restrictions first, so denying `@everyone` hid the
+  channel from the bot before its own access was in place. Its own access now
+  goes first, in plans, `configure_channel_access` and
+  `set_channel_permissions`.
+- `set_channel_permissions` no longer locks the bot out of a channel it hides,
+  and refuses to remove an overwrite the bot needs to see the channel.
+- Tools that write hold the server's lock from reading its state to the last
+  request. Before, a change that had waited for another one worked from the
+  state before it: a channel just made private could become public again, and
+  two creates with the same key both went through.
+- `map_resource` settles an ambiguous create for good. The next plan could
+  bind the key to the leftover duplicate instead.
+- Two blueprint entries can no longer claim the same Discord ID, whichever
+  comes first.
+- `get_apply_status` reports an apply cut off by a crash as `interrupted`
+  instead of `running`, also for plans stored by older versions.
+- `prune.automod` warns when the bot lacks Manage Server and cannot read the
+  rules, instead of saying the server already matches.
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed
@@ -243,7 +266,8 @@ First release, published as `ghcr.io/bbareth/steward:0.1.0`.
   the newest release only), and how to update a deployment that is a plain
   copy of the source.
 
-[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/BBareth/steward/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/BBareth/steward/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/BBareth/steward/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/BBareth/steward/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/BBareth/steward/compare/v0.3.0...v0.4.0

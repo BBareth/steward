@@ -158,6 +158,19 @@ export class BlueprintService {
       const m = JSON.parse(op.matchJson) as Record<string, unknown> & { kind: string; startedAt: number };
       try {
         if ((m.kind === 'role' || m.kind === 'channel' || m.kind === 'automod') && op.resourceKey) {
+          const existing = store.getMapping(guildId, m.kind as MappingKind, op.resourceKey);
+          if (existing) {
+            // A binding the user chose after the outcome went uncertain is
+            // authoritative; never replace it with a guess from the duplicates.
+            store.finishOperation(op.id, 'recovered', {
+              targetId: existing.discordId,
+              resultJson: JSON.stringify({ id: existing.discordId, via: 'mapping' }),
+            });
+            notes.push(
+              `interrupted create of ${m.kind} "${op.resourceKey}" is already mapped to ${existing.discordId}; kept that mapping`,
+            );
+            continue;
+          }
           const res = await reconcileCreate(adapter, store, guildId, op.id, m.startedAt, m as never);
           if ('found' in res) {
             store.setMapping(guildId, m.kind as MappingKind, op.resourceKey, res.found, 'recovered');
@@ -456,11 +469,22 @@ export class BlueprintService {
     const active = this.active.get(planId);
     const record = this.getPlan(planId).record;
     if (active) return { record, result: structuredClone(active.executor.result), running: true };
-    return {
-      record,
-      result: record.resultJson ? (JSON.parse(record.resultJson) as ApplyResult) : null,
-      running: false,
-    };
+    const stored = record.resultJson ? (JSON.parse(record.resultJson) as ApplyResult) : null;
+    if (!stored || !Array.isArray(stored.steps)) return { record, result: stored, running: false };
+    // With no active run the plan record is authoritative: a crash leaves the
+    // persisted executor result saying "running" after startup marked the plan
+    // interrupted (including plans stored that way by older versions).
+    if (
+      record.status === 'applied' ||
+      record.status === 'partial' ||
+      record.status === 'failed' ||
+      record.status === 'interrupted'
+    )
+      stored.status = record.status;
+    if (stored.status !== 'running' && !stored.finishedAt) {
+      stored.finishedAt = record.finishedAt ?? record.appliedAt ?? stored.startedAt ?? record.createdAt;
+    }
+    return { record, result: stored, running: false };
   }
 
   /** Stop starting new steps and wait (bounded) for running applies to reach a step boundary. */

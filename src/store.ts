@@ -560,6 +560,26 @@ export class Store {
   }
 
   /**
+   * Settle uncertain creates for a key once the user binds it: the chosen ID
+   * is the answer, so later planning must not guess again from duplicates.
+   */
+  settleUncertainCreates(guildId: string, kind: MappingKind, key: string, discordId: string): number {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM operations WHERE guild_id = ? AND status = 'uncertain' AND resource_kind = ? AND resource_key = ? AND match_json IS NOT NULL",
+      )
+      .all(guildId, kind, key) as Row[];
+    for (const row of rows) {
+      const op = Store.operation(row);
+      this.finishOperation(op.id, 'recovered', {
+        targetId: discordId,
+        resultJson: JSON.stringify({ id: discordId, via: 'manual' }),
+      });
+    }
+    return rows.length;
+  }
+
+  /**
    * After a crash or hard stop, anything that was mid-flight is unknown: the
    * request may or may not have reached Discord. Mark it so the next plan can
    * reconcile it instead of trusting it either way.

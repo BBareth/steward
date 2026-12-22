@@ -151,6 +151,42 @@ describe('idempotency and preservation', () => {
     expect(env.adapter.roles.get(id)!.name).toBe('Mods');
   });
 
+  test('two blueprint entries cannot claim the same Discord ID in either order', async () => {
+    env = makeEnv();
+    await planAndApply(env, { version: 1, roles: [{ key: 'b', name: 'B' }] });
+    const id = env.store.getMapping(env.guildId, 'role', 'b')!.discordId;
+    for (const roles of [
+      [
+        { key: 'a', name: 'A', id },
+        { key: 'b', name: 'B' },
+      ],
+      [
+        { key: 'b', name: 'B' },
+        { key: 'a', name: 'A', id },
+      ],
+    ]) {
+      await expect(
+        env.service.createPlan({ guildId: env.guildId, blueprint: { version: 1, roles }, clientId: 't' }),
+      ).rejects.toMatchObject({
+        code: 'precondition_failed',
+        message: `role id ${id} is claimed by two blueprint entries`,
+      });
+    }
+  });
+
+  test('renaming a key to an explicit id still works when the old key is no longer in the blueprint', async () => {
+    env = makeEnv();
+    await planAndApply(env, { version: 1, roles: [{ key: 'old', name: 'Mod' }] });
+    const id = env.store.getMapping(env.guildId, 'role', 'old')!.discordId;
+    const { result } = await planAndApply(env, {
+      version: 1,
+      roles: [{ key: 'new', name: 'Mod', id }],
+    });
+    expect(result.status).toBe('applied');
+    expect(env.store.getMapping(env.guildId, 'role', 'new')?.discordId).toBe(id);
+    expect(env.store.getMapping(env.guildId, 'role', 'old')).toBeUndefined();
+  });
+
   test('ordering puts managed channels in blueprint order and leaves unmanaged ones in their slots', async () => {
     env = makeEnv();
     await planAndApply(env, SMALL);
@@ -422,6 +458,20 @@ describe('failures, retries and interruptions', () => {
     expect(result.status).toBe('partial');
   });
 
+  test('reconciliation never overrides a mapping the user chose', async () => {
+    env = makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN & ~P.ViewAuditLog });
+    const chosen = env.adapter.addChannel({ name: 'media' });
+    env.adapter.inject('createChannel', 'timeout_after');
+    const bp = { version: 1, channels: [{ key: 'media', name: 'media' }] };
+    const { result } = await planAndApply(env, bp);
+    expect(result.steps[0]!.status).toBe('uncertain');
+    // Simulate a manual binding that left the operation uncertain (older versions).
+    env.store.setMapping(env.guildId, 'channel', 'media', chosen.id, 'manual');
+    const replan = await env.service.createPlan({ guildId: env.guildId, blueprint: bp, clientId: 't' });
+    expect(env.store.getMapping(env.guildId, 'channel', 'media')?.discordId).toBe(chosen.id);
+    expect(replan.notes.join(' ')).toMatch(/already mapped/);
+  });
+
   test('idempotent requests are retried after a 5xx', async () => {
     env = makeEnv();
     await planAndApply(env, SMALL);
@@ -492,6 +542,55 @@ describe('failures, retries and interruptions', () => {
         acceptBlocked: false,
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
+    store2.close();
+  });
+
+  test('after a crash the plan record is authoritative for apply status and finished_at', async () => {
+    env = makeEnv();
+    env.adapter.inject('createChannel', 'hang_after', {
+      when: (args) => (args[1] as { name: string }).name === 'two',
+    });
+    const { record } = await env.service.createPlan({
+      guildId: env.guildId,
+      blueprint: {
+        version: 1,
+        channels: [
+          { key: 'one', name: 'one' },
+          { key: 'two', name: 'two' },
+        ],
+      },
+      clientId: 't',
+    });
+    await env.service.apply({
+      planId: record.id,
+      guildId: env.guildId,
+      clientId: 't',
+      canDestroy: false,
+      continueOnError: false,
+      acceptBlocked: false,
+      waitSeconds: 0,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    const store2 = new Store(env.dbPath);
+    store2.markInterrupted();
+    const service2 = new BlueprintService({
+      store: store2,
+      adapter: env.adapter,
+      logger: silentLogger,
+      locks: new (await import('../src/ops/locks.js')).GuildLocks(),
+      backoffMs: 0,
+      config: { planTtlMinutes: 30, applyWaitSeconds: 30, membersIntent: true, allowDestructive: true },
+    });
+    const status = service2.applyStatus(record.id);
+    expect(status.running).toBe(false);
+    expect(status.record.status).toBe('interrupted');
+    expect(status.result?.status).toBe('interrupted');
+    expect(status.result?.finishedAt).toBeTruthy();
+    // A plan stored this way by an older version, without a finished_at.
+    store2.db.prepare('UPDATE plans SET finished_at = NULL WHERE id = ?').run(record.id);
+    const old = service2.applyStatus(record.id);
+    expect(old.result?.status).toBe('interrupted');
+    expect(old.result?.finishedAt).toBeTruthy();
     store2.close();
   });
 });
@@ -572,6 +671,23 @@ describe('hierarchy and permissions are checked before mutation', () => {
     // and it can still edit the channel afterwards
     bp.categories[0]!.name = 'Staff Room';
     expect((await planAndApply(env, bp)).result.status).toBe('applied');
+  });
+
+  test('a bot without Administrator can make an existing channel private', async () => {
+    env = makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN });
+    const base = (access?: object) => ({
+      version: 1,
+      channels: [{ key: 'c', name: 'existing', ...(access ? { access } : {}) }],
+    });
+    expect((await planAndApply(env, base())).result.status).toBe('applied');
+    expect((await planAndApply(env, base({ private: true }))).result.status).toBe('applied');
+    const ch = env.adapter.channelByName('existing')!;
+    const botOw = ch.overwrites.find((o) => o.id === env.adapter.botRoleId)!;
+    expect(botOw.allow & P.ViewChannel).toBe(P.ViewChannel);
+    const puts = env.adapter.calls
+      .filter((c) => c.method === 'putOverwrite')
+      .map((c) => c.args[1] as { id: string });
+    expect(puts.map((o) => o.id)).toEqual([env.adapter.botRoleId, env.guildId]);
   });
 });
 

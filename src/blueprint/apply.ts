@@ -356,11 +356,8 @@ export class PlanExecutor {
         return;
       }
       case 'set_overwrites': {
-        // Restrictions first, so a channel being made private is never briefly
-        // more open than either its old or its new state.
-        const puts = this.overwriteBody(step.put).sort(
-          (a, b) => Number(BigInt(b.deny) !== 0n) - Number(BigInt(a.deny) !== 0n),
-        );
+        // Already in a safe order: see orderOverwrites in the planner.
+        const puts = this.overwriteBody(step.put);
         for (const o of puts) {
           this.track(
             r,

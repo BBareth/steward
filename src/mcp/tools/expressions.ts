@@ -121,6 +121,7 @@ export const expressionTools = [
     description:
       'Add a custom emoji (image: png, jpeg, gif or webp, at most 256 KB) or, with emoji_id, rename it or limit it to roles. The image cannot change after upload. Needs Create Expressions, or Manage Expressions to edit emojis the bot did not add.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       emoji_id: snowflake.optional().describe('Edit this emoji; leave out to add a new one.'),
@@ -190,6 +191,7 @@ export const expressionTools = [
     description:
       'Add a server sticker (png or gif, at most 512 KB, ideally 320x320) or, with sticker_id, change its name, description or tag. tags is the name of a unicode emoji used for suggestions, such as "wave". Needs Create Expressions, or Manage Expressions for stickers the bot did not add.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       sticker_id: snowflake.optional(),
@@ -263,6 +265,7 @@ export const expressionTools = [
     description:
       'Add a soundboard sound (mp3 or ogg, at most 512 KB and 5 seconds) or, with sound_id, change its name, volume or emoji. Needs Create Expressions, or Manage Expressions for sounds the bot did not add.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       sound_id: snowflake.optional(),
@@ -329,6 +332,7 @@ export const expressionTools = [
     description:
       'Permanently delete a custom emoji, sticker or soundboard sound. confirm_name must equal its current name. Needs Manage Expressions, or Create Expressions for ones the bot added.',
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       kind: kindInput,

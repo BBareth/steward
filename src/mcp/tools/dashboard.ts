@@ -21,6 +21,8 @@ export const dashboardTools = [
     name: 'submit_dashboard_prompt',
     title: 'Queue an AI request',
     scope: 'write',
+    // Prompt tools only touch the local inbox and must not wait behind an apply.
+    locksGuild: false,
     description:
       'Save a request in the dashboard inbox. This does not start an AI or change Discord. A connected agent must explicitly fetch requests and act on them.',
     input: z.object({ guild_id: guildIdInput, prompt: z.string().trim().min(1).max(8000) }),
@@ -79,6 +81,8 @@ export const dashboardTools = [
     name: 'reply_dashboard_prompt',
     title: 'Reply to an AI request',
     scope: 'write',
+    // Prompt tools only touch the local inbox and must not wait behind an apply.
+    locksGuild: false,
     description:
       'Record an agent reply and mark a dashboard request completed. Does not itself perform Discord changes. Report only actions actually verified.',
     input: z.object({

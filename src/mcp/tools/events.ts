@@ -135,6 +135,7 @@ export const eventTools = [
     description:
       'Create a scheduled event, or edit one with event_id. type external needs location and end_time; voice and stage need channel_id. repeat makes it recur on the pattern of start_time (UTC). On an edit, status moves it forward: scheduled → active or canceled, active → completed. Needs Create Events, or Manage Events for events the bot did not make.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       event_id: snowflake.optional().describe('Edit this event; leave out to create one.'),
@@ -278,6 +279,7 @@ export const eventTools = [
     description:
       "Permanently delete a scheduled event. To call it off but keep it visible, set status canceled with upsert_scheduled_event instead. confirm_name must equal the event's name.",
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       event_id: snowflake,

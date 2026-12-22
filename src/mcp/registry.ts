@@ -23,6 +23,14 @@ export interface ToolDef<S extends z.ZodObject> {
   input: S;
   /** Pulls the guild an invocation targets, for authorisation and history. */
   guildOf?: (args: z.infer<S>) => string | undefined;
+  /**
+   * Hold the guild lock around the handler, after validation, policy and
+   * guild checks, so the snapshot, pre-checks and writes see one consistent
+   * guild state. Write and destructive tools that change guild state set
+   * this; read tools stay lock-free, apply_plan takes its own zero-wait lock,
+   * and dashboard prompt tools must not wait behind a long apply.
+   */
+  locksGuild?: boolean;
   annotations?: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
@@ -153,6 +161,7 @@ export async function executeTool(
   let guildId: string | null = null;
   let outcome: 'ok' | 'error' | 'denied' = 'ok';
   let errorText: string | null = null;
+  let releaseGuildLock: (() => void) | undefined;
   try {
     const allowed = scopeAllowed(app, caller, def.scope);
     if (!allowed.ok) {
@@ -170,6 +179,8 @@ export async function executeTool(
     }
     guildId = def.guildOf?.(parsed.data) ?? null;
     if (guildId) assertGuildFor(app, caller, guildId);
+    if (guildId && def.locksGuild)
+      releaseGuildLock = await app.locks.acquire(guildId, `${def.name} (${caller.clientId})`);
     return okResult(
       await def.handler(parsed.data, {
         app,
@@ -190,6 +201,7 @@ export async function executeTool(
       app.logger.error('tool failed', { tool: def.name, client: caller.clientId, error });
     return errorResult(error);
   } finally {
+    releaseGuildLock?.();
     try {
       app.store.recordToolCall({
         id: newId('call'),

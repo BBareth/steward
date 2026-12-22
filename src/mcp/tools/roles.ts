@@ -32,7 +32,6 @@ import {
   requireFound,
   snapshotOf,
   snowflake,
-  withGuildLock,
 } from './common.js';
 
 /** Discord's fixed holographic palette; it accepts no other three-colour combination. */
@@ -45,6 +44,7 @@ export const roleTools = [
     description:
       'Create a role. It lands at the bottom of the role list; pass place_below_role_id (or use reorder_roles) to position it. The bot cannot grant permissions it does not hold. Set staff: true to protect it from ever being self-assigned.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       name: z.string().min(1).max(100),
@@ -88,70 +88,67 @@ export const roleTools = [
         ...(a.hoist !== undefined ? { hoist: a.hoist } : {}),
         ...(a.mentionable !== undefined ? { mentionable: a.mentionable } : {}),
       };
-      return withGuildLock(call, a.guild_id, async () => {
-        const ctx = opContext(call, a.guild_id, a.reason);
-        const out = await runOperation(ctx, {
-          action: 'create_role',
-          resourceKind: 'role',
-          resourceKey: a.key,
-          summary: `create role ${a.name}`,
-          idempotent: false,
-          match: { kind: 'role', name: a.name },
-          run: (reason) => call.app.adapter.createRole(a.guild_id, body, reason),
-          resultId: (r) => r.id,
-        });
-        const id = idOf(out, (r) => r.id);
-        if (a.key) call.app.store.setMapping(a.guild_id, 'role', a.key, id, 'manual');
-        if (a.staff) call.app.store.addProtectedRole(a.guild_id, id);
-        let moved: string | undefined;
-        let placement: { placed: boolean; reason?: string } | undefined;
-        if (anchor) {
-          // Insert the new role directly under the anchor; the roles in between
-          // shift down one slot each, and nothing outside that range moves.
-          const fresh = await call.app.adapter.fetchSnapshot(a.guild_id);
-          const order = rolesTopDown(fresh).map((r) => r.id);
-          const from = order.indexOf(anchor.id);
-          const to = order.indexOf(id);
-          if (from >= 0 && to === from + 1) {
-            placement = { placed: true };
-          } else if (from >= 0 && to > from + 1) {
-            const between = order.slice(from + 1, to);
-            // The bot's own role never moves; directly below it means "top of
-            // the roles it manages".
-            const wanted = anchor.id === bot.highestRole?.id ? [id, ...between] : [anchor.id, id, ...between];
-            const plan = roleOrderPlan(fresh, wanted);
-            if (plan.blocker) {
-              placement = { placed: false, reason: plan.blocker };
-            } else if (plan.updates.length) {
-              const o = await runOperation(ctx, {
-                action: 'reorder_roles',
-                resourceKind: 'role',
-                targetId: id,
-                summary: `place role ${a.name} below ${anchor.name}`,
-                idempotent: true,
-                run: (reason) => call.app.adapter.setRolePositions(a.guild_id, plan.updates, reason),
-              });
-              moved = o.opId;
-              const after = roleOrderPlan(await call.app.adapter.fetchSnapshot(a.guild_id), wanted);
-              placement = after.inOrder
-                ? { placed: true }
-                : {
-                    placed: false,
-                    reason:
-                      'Discord accepted the new positions but the role is not directly below the anchor',
-                  };
-            }
+      const ctx = opContext(call, a.guild_id, a.reason);
+      const out = await runOperation(ctx, {
+        action: 'create_role',
+        resourceKind: 'role',
+        resourceKey: a.key,
+        summary: `create role ${a.name}`,
+        idempotent: false,
+        match: { kind: 'role', name: a.name },
+        run: (reason) => call.app.adapter.createRole(a.guild_id, body, reason),
+        resultId: (r) => r.id,
+      });
+      const id = idOf(out, (r) => r.id);
+      if (a.key) call.app.store.setMapping(a.guild_id, 'role', a.key, id, 'manual');
+      if (a.staff) call.app.store.addProtectedRole(a.guild_id, id);
+      let moved: string | undefined;
+      let placement: { placed: boolean; reason?: string } | undefined;
+      if (anchor) {
+        // Insert the new role directly under the anchor; the roles in between
+        // shift down one slot each, and nothing outside that range moves.
+        const fresh = await call.app.adapter.fetchSnapshot(a.guild_id);
+        const order = rolesTopDown(fresh).map((r) => r.id);
+        const from = order.indexOf(anchor.id);
+        const to = order.indexOf(id);
+        if (from >= 0 && to === from + 1) {
+          placement = { placed: true };
+        } else if (from >= 0 && to > from + 1) {
+          const between = order.slice(from + 1, to);
+          // The bot's own role never moves; directly below it means "top of
+          // the roles it manages".
+          const wanted = anchor.id === bot.highestRole?.id ? [id, ...between] : [anchor.id, id, ...between];
+          const plan = roleOrderPlan(fresh, wanted);
+          if (plan.blocker) {
+            placement = { placed: false, reason: plan.blocker };
+          } else if (plan.updates.length) {
+            const o = await runOperation(ctx, {
+              action: 'reorder_roles',
+              resourceKind: 'role',
+              targetId: id,
+              summary: `place role ${a.name} below ${anchor.name}`,
+              idempotent: true,
+              run: (reason) => call.app.adapter.setRolePositions(a.guild_id, plan.updates, reason),
+            });
+            moved = o.opId;
+            const after = roleOrderPlan(await call.app.adapter.fetchSnapshot(a.guild_id), wanted);
+            placement = after.inOrder
+              ? { placed: true }
+              : {
+                  placed: false,
+                  reason: 'Discord accepted the new positions but the role is not directly below the anchor',
+                };
           }
         }
-        return {
-          op_id: out.opId,
-          role_id: id,
-          status: out.status,
-          position_op_id: moved,
-          placement,
-          protected: a.staff ?? false,
-        };
-      });
+      }
+      return {
+        op_id: out.opId,
+        role_id: id,
+        status: out.status,
+        position_op_id: moved,
+        placement,
+        protected: a.staff ?? false,
+      };
     },
   }),
 
@@ -161,6 +158,7 @@ export const roleTools = [
     description:
       "Change a role's name, colour (solid, two-colour gradient or holographic), icon (an image or a unicode emoji), hoist, mentionable flag or full permission set. Icons need the ROLE_ICONS unlock and gradients ENHANCED_ROLE_COLORS (see get_server_setup). Fails early, with the reason, if the role is at or above the bot.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       role_id: snowflake,
@@ -289,6 +287,7 @@ export const roleTools = [
     description:
       'Put the given roles in this order, top first. Only these roles move, into the slots they already occupy; roles not listed keep their places. Every listed role must be below the bot.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       role_ids: z.array(snowflake).min(2).max(100),
@@ -330,6 +329,7 @@ export const roleTools = [
     description:
       'Add and remove roles for up to 50 members in one call. Every change is checked against the hierarchy first; nothing is sent if any role cannot be managed. Granting a privileged role (moderation/admin power) requires allow_privileged: true.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       changes: z
@@ -374,50 +374,48 @@ export const roleTools = [
         throw new StewardError('precondition_failed', 'no changes were made', {
           problems: [...new Set(problems)],
         });
-      return withGuildLock(call, a.guild_id, async () => {
-        const ctx = opContext(call, a.guild_id, a.reason);
-        const results: Array<{
-          user_id: string;
-          role_id: string;
-          action: 'add' | 'remove';
-          status: string;
-          op_id?: string;
-          error?: string;
-        }> = [];
-        for (const c of a.changes) {
-          for (const [action, ids] of [
-            ['add', c.add],
-            ['remove', c.remove],
-          ] as const) {
-            for (const roleId of ids) {
-              try {
-                const out = await runOperation(ctx, {
-                  action: action === 'add' ? 'add_member_role' : 'remove_member_role',
-                  resourceKind: 'member',
-                  targetId: c.user_id,
-                  summary: `${action} role ${roleById(s, roleId)!.name} ${action === 'add' ? 'to' : 'from'} ${c.user_id}`,
-                  idempotent: true,
-                  run: (reason) =>
-                    action === 'add'
-                      ? call.app.adapter.addMemberRole(a.guild_id, c.user_id, roleId, reason)
-                      : call.app.adapter.removeMemberRole(a.guild_id, c.user_id, roleId, reason),
-                });
-                results.push({ user_id: c.user_id, role_id: roleId, action, status: 'ok', op_id: out.opId });
-              } catch (error) {
-                results.push({
-                  user_id: c.user_id,
-                  role_id: roleId,
-                  action,
-                  status: 'failed',
-                  error: (error as Error).message,
-                });
-              }
+      const ctx = opContext(call, a.guild_id, a.reason);
+      const results: Array<{
+        user_id: string;
+        role_id: string;
+        action: 'add' | 'remove';
+        status: string;
+        op_id?: string;
+        error?: string;
+      }> = [];
+      for (const c of a.changes) {
+        for (const [action, ids] of [
+          ['add', c.add],
+          ['remove', c.remove],
+        ] as const) {
+          for (const roleId of ids) {
+            try {
+              const out = await runOperation(ctx, {
+                action: action === 'add' ? 'add_member_role' : 'remove_member_role',
+                resourceKind: 'member',
+                targetId: c.user_id,
+                summary: `${action} role ${roleById(s, roleId)!.name} ${action === 'add' ? 'to' : 'from'} ${c.user_id}`,
+                idempotent: true,
+                run: (reason) =>
+                  action === 'add'
+                    ? call.app.adapter.addMemberRole(a.guild_id, c.user_id, roleId, reason)
+                    : call.app.adapter.removeMemberRole(a.guild_id, c.user_id, roleId, reason),
+              });
+              results.push({ user_id: c.user_id, role_id: roleId, action, status: 'ok', op_id: out.opId });
+            } catch (error) {
+              results.push({
+                user_id: c.user_id,
+                role_id: roleId,
+                action,
+                status: 'failed',
+                error: (error as Error).message,
+              });
             }
           }
         }
-        const failed = results.filter((r) => r.status !== 'ok');
-        return { applied: results.length - failed.length, failed: failed.length, results };
-      });
+      }
+      const failed = results.filter((r) => r.status !== 'ok');
+      return { applied: results.length - failed.length, failed: failed.length, results };
     },
   }),
 
@@ -427,6 +425,7 @@ export const roleTools = [
     description:
       "Permanently delete a role. confirm_name must equal the role's current name. Managed (integration) roles and roles at or above the bot cannot be deleted.",
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       role_id: snowflake,

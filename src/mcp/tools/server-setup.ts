@@ -178,6 +178,7 @@ export const serverSetupTools = [
     description:
       "Replace the server's whole onboarding: the questions new members answer, the roles and channels each answer gives, and the default channels. Pass every question you want to keep, with its id from get_server_setup. Roles must be safe to self-assign. Needs Community, Manage Server and Manage Roles; enabling needs at least 7 default channels.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       enabled: z.boolean(),
@@ -303,6 +304,7 @@ export const serverSetupTools = [
     description:
       'Set the welcome screen new members see before onboarding: on/off, a description and up to 5 recommended channels with a short line and emoji each. Fields left out stay as they are; channels replaces the whole list. Needs Community and Manage Server.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       enabled: z.boolean().optional(),
@@ -367,6 +369,7 @@ export const serverSetupTools = [
     description:
       'Turn the server widget (the embeddable member list) on or off and choose the channel its invite button points to. Needs Manage Server.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       enabled: z.boolean().optional(),
@@ -399,6 +402,7 @@ export const serverSetupTools = [
     description:
       "Temporarily pause new joins through invites, or DMs between members who aren't friends, for up to 24 hours (0 resumes). For an indefinite invite pause or raid alerts, use update_guild_settings. Needs Manage Server.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       pause_invites_hours: z.number().min(0).max(24).optional(),
@@ -448,6 +452,7 @@ export const serverSetupTools = [
     description:
       "Change the bot's nickname, avatar, banner or bio in this server only. Images are { url } (https) or { data_uri }; null resets to the bot's global profile. The nickname needs Change Nickname.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       nick: z.string().min(1).max(32).nullable().optional(),

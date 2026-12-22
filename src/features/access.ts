@@ -65,6 +65,13 @@ export interface OverwriteTarget {
   type: 'role' | 'member';
 }
 
+/** The role (or member) overwrite that represents the bot in a channel. */
+export function botOverwriteTarget(snapshot: GuildSnapshot): OverwriteTarget {
+  const bot = botStanding(snapshot);
+  const botRole = snapshot.roles.find((r) => r.managed && r.tags?.botId === bot.userId);
+  return botRole ? { id: botRole.id, type: 'role' } : { id: bot.userId, type: 'member' };
+}
+
 /**
  * A bot without Administrator that hides a channel from @everyone hides it
  * from itself too, and then cannot manage it. Return the overwrites with an
@@ -90,10 +97,7 @@ export function withBotAccess<T extends { allow: bigint; deny: bigint }>(
   if (bot.isAdmin) return list;
   const everyone = list.find(targets.isEveryone);
   if (!everyone || (everyone.deny & P.ViewChannel) === 0n) return list;
-  const botRole = snapshot.roles.find((r) => r.managed && r.tags?.botId === bot.userId);
-  const target: OverwriteTarget = botRole
-    ? { id: botRole.id, type: 'role' }
-    : { id: bot.userId, type: 'member' };
+  const target = botOverwriteTarget(snapshot);
   const wanted =
     (P.ViewChannel |
       P.ManageChannels |
@@ -112,6 +116,23 @@ export function withBotAccess<T extends { allow: bigint; deny: bigint }>(
   const created = targets.create(target);
   created.allow |= wanted;
   return [...list, created];
+}
+
+/**
+ * Order overwrites that are sent one request at a time. A bot without
+ * Administrator grants itself access first: once @everyone is denied View
+ * Channel it can no longer see the channel to do so. Then restrictions, so a
+ * channel being made private is never briefly more open than either its old or
+ * its new state, then the rest.
+ */
+export function orderOverwrites<T extends { allow: bigint; deny: bigint }>(
+  snapshot: GuildSnapshot,
+  overwrites: readonly T[],
+  isTarget: (o: T, target: OverwriteTarget) => boolean,
+): T[] {
+  const bot = botStanding(snapshot).isAdmin ? null : botOverwriteTarget(snapshot);
+  const rank = (o: T) => (bot && isTarget(o, bot) ? 0 : o.deny !== 0n ? 1 : 2);
+  return [...overwrites].sort((a, b) => rank(a) - rank(b));
 }
 
 export function overwriteFromNames(

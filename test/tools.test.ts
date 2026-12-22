@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { botChannelPermissions, P } from '../src/discord/permissions.js';
+import { ALL_TOOLS } from '../src/mcp/server.js';
+import { executeTool } from '../src/mcp/registry.js';
 import type { Running } from './helpers/server.js';
 import { makeEnv } from './helpers/env.js';
 import { MemoryDiscordAdapter } from './helpers/memory-adapter.js';
@@ -486,6 +488,172 @@ describe('other bots', () => {
     expect(other.data.url).toContain('scope=bot+applications.commands');
     expect(other.data.limitations.join(' ')).toMatch(/cannot authorise the install/);
     expect(other.data.limitations.join(' ')).toMatch(/cannot invoke another bot's slash commands/);
+  });
+});
+
+describe('guild locking', () => {
+  test('a write tool waits for the guild lock before reading the channel it changes', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId, locks } = running.env;
+    const ch = d.addChannel({ name: 'x' });
+    const release = await locks.acquire(guildId, 'another change');
+    const pending = call(client, 'configure_channel_access', {
+      guild_id: guildId,
+      channel_id: ch.id,
+      read_only: true,
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    await d.putOverwrite(
+      ch.id,
+      { id: guildId, type: 'role', allow: 0n, deny: P.ViewChannel },
+      'the other change makes it private',
+    );
+    release();
+    const r = await pending;
+    expect(r.isError).toBe(false);
+    const everyone = d.channels.get(ch.id)!.overwrites.find((o) => o.id === guildId)!;
+    expect(everyone.deny & (P.ViewChannel | P.SendMessages)).toBe(P.ViewChannel | P.SendMessages);
+  });
+
+  test('two concurrent keyed role creates serialize and only one role is created', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId, store, locks } = running.env;
+    const release = await locks.acquire(guildId, 'x');
+    const both = [1, 2].map(() =>
+      call(client, 'create_role', { guild_id: guildId, name: 'temp', key: 'temp' }),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    const results = await Promise.all(both);
+    expect(results.map((r) => r.isError).sort()).toEqual([false, true]);
+    expect([...d.roles.values()].filter((r) => r.name === 'temp')).toHaveLength(1);
+    expect(store.getMapping(guildId, 'role', 'temp')).toBeDefined();
+  });
+
+  test('two concurrent keyed channel creates serialize and only one channel is created', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId, store, locks } = running.env;
+    const release = await locks.acquire(guildId, 'x');
+    const both = [1, 2].map(() =>
+      call(client, 'create_channel', { guild_id: guildId, name: 'temp', key: 'temp' }),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    const results = await Promise.all(both);
+    expect(results.map((r) => r.isError).sort()).toEqual([false, true]);
+    expect([...d.channels.values()].filter((c) => c.name === 'temp')).toHaveLength(1);
+    expect(store.getMapping(guildId, 'channel', 'temp')).toBeDefined();
+  });
+
+  test('two concurrent keyed AutoMod creates serialize and only one rule is created', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { adapter: d, guildId, store, locks } = running.env;
+    const release = await locks.acquire(guildId, 'x');
+    const both = [1, 2].map(() =>
+      call(client, 'upsert_automod_rule', {
+        guild_id: guildId,
+        key: 'temp',
+        name: 'temp',
+        trigger: { type: 'keyword', keywords: ['x'] },
+        actions: [{ type: 'block_message' }],
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    await Promise.all(both);
+    expect([...d.automod.values()].filter((r) => r.name === 'temp')).toHaveLength(1);
+    expect(store.getMapping(guildId, 'automod', 'temp')).toBeDefined();
+  });
+
+  test('dashboard prompt tools do not wait for a running guild lock', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { guildId, locks } = running.env;
+    const release = await locks.acquire(guildId, 'apply of pln_x');
+    const pending = call(client, 'submit_dashboard_prompt', { guild_id: guildId, prompt: 'hello' });
+    const result = await Promise.race([
+      pending,
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 250)),
+    ]);
+    release();
+    expect(result).not.toBe('timeout');
+    await pending;
+  });
+
+  test('read tools do not wait for a running guild lock', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { guildId, locks } = running.env;
+    const release = await locks.acquire(guildId, 'apply of pln_x');
+    const pending = call(client, 'get_guild_overview', { guild_id: guildId });
+    const result = await Promise.race([
+      pending,
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 250)),
+    ]);
+    release();
+    expect(result).not.toBe('timeout');
+    await pending;
+  });
+
+  test('validation, scope and guild checks happen before waiting for the lock', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { app, env } = running;
+    const { guildId, locks } = env;
+    const release = await locks.acquire(guildId, 'apply of pln_x');
+    const createRole = ALL_TOOLS.find((t) => t.name === 'create_role')!;
+    const parse = (result: { content: Array<{ text: string }> }) =>
+      JSON.parse(result.content[0]!.text) as { error: { code: string } };
+    const invalid = parse(
+      await executeTool(createRole, { guild_id: guildId }, app, {
+        clientId: 't',
+        scopes: new Set(['read', 'write', 'destructive']),
+        guilds: null,
+      }),
+    );
+    const scoped = parse(
+      await executeTool(createRole, { guild_id: guildId, name: 'x' }, app, {
+        clientId: 't',
+        scopes: new Set(['read']),
+        guilds: null,
+      }),
+    );
+    const wrongGuild = await call<{ error: { code: string } }>(client, 'create_role', {
+      guild_id: '999999999999999999',
+      name: 'x',
+    });
+    release();
+    expect(invalid.error.code).toBe('invalid_argument');
+    expect(scoped.error.code).toBe('forbidden');
+    expect(wrongGuild.data.error.code).toBe('guild_not_allowed');
+  });
+
+  test('apply_plan keeps its own zero-wait guild lock', async () => {
+    running = await startServer();
+    const client = await connect(running.url, FULL_TOKEN);
+    const { guildId, locks, service } = running.env;
+    const { record } = await service.createPlan({
+      guildId,
+      blueprint: { version: 1, roles: [{ key: 'a', name: 'A' }] },
+      clientId: 't',
+    });
+    const release = await locks.acquire(guildId, 'another change');
+    const pending = call<{ error: { code: string } }>(client, 'apply_plan', {
+      plan_id: record.id,
+      guild_id: guildId,
+    });
+    const result = await Promise.race([
+      pending,
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 250)),
+    ]);
+    release();
+    expect(result).not.toBe('timeout');
+    if (result !== 'timeout') expect(result.data.error.code).toBe('conflict');
+    await pending;
   });
 });
 

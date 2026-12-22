@@ -80,6 +80,7 @@ export const integrationTools = [
     description:
       'Create an invite link to a channel. max_age_seconds 0 never expires (default one day), max_uses 0 is unlimited, temporary members are removed when they go offline without a role. role_ids are granted to whoever joins through it and must be safe to self-assign. Needs Create Invite in the channel.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_id: snowflake,
@@ -141,6 +142,7 @@ export const integrationTools = [
     description:
       'Revoke an invite link by its code. Needs Manage Server. The vanity URL cannot be revoked here.',
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       code: z.string().regex(/^[\w-]{2,32}$/, 'an invite code such as abc123'),
@@ -204,6 +206,7 @@ export const integrationTools = [
     description:
       "Create an incoming webhook in a channel, or with webhook_id rename it, change its avatar or move it. steward never returns the webhook URL: copy it from the channel's Integrations settings. Needs Manage Webhooks.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       webhook_id: snowflake.optional(),
@@ -271,6 +274,7 @@ export const integrationTools = [
     description:
       "Permanently delete a webhook; anything posting through its URL stops working. confirm_name must equal the webhook's name. Needs Manage Webhooks.",
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       webhook_id: snowflake,
@@ -336,6 +340,7 @@ export const integrationTools = [
     description:
       "Create the server's template, or with code rename it, change its description, or sync it to the server as it is now (sync: true). A server has at most one template. Needs Manage Server.",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       code: z
@@ -416,6 +421,7 @@ export const integrationTools = [
     description:
       "Delete the server's template; its discord.new link stops working. confirm_name must equal the template's name. Needs Manage Server.",
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       code: z.string().regex(/^[\w-]{2,64}$/),
@@ -482,6 +488,7 @@ export const integrationTools = [
     description:
       "Remove an integration, such as a connected Twitch or YouTube account. Discord does not let a bot remove another app's bot (Missing Access): remove those in Server Settings > Integrations instead. steward cannot remove itself. confirm_name must equal the integration's name. Needs Manage Server.",
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       integration_id: snowflake,

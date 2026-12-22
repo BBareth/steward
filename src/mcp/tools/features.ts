@@ -28,7 +28,6 @@ import {
   requireFound,
   snapshotOf,
   snowflake,
-  withGuildLock,
 } from './common.js';
 
 const enumOf = <T extends Record<string, number>>(o: T) =>
@@ -90,6 +89,7 @@ export const featureTools = [
     description:
       'Change server settings Discord exposes to bots: name, description, icon, banner, invite and discovery splash images, verification level, notification default, content filter, AFK channel/timeout, system/rules/updates/safety channels and flags, locale, boost bar, pausing invites, raid alerts and the Community feature. Images are { url } (https) or { data_uri }, or null to remove; banners and splashes need the boost level that unlocks them (see get_server_setup). Needs Manage Server.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       name: z.string().min(2).max(100).optional(),
@@ -244,6 +244,7 @@ export const featureTools = [
     description:
       'Post a message (content and/or up to 10 embeds) as the bot. Nothing pings unless listed in mention_user_ids/mention_role_ids; @everyone/@here only with allow_everyone_mention. With a key, the message is managed: posting the same key again edits it in place instead of posting twice.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       channel_id: snowflake,
@@ -263,61 +264,59 @@ export const featureTools = [
       );
       const payloadHash = hashValue(body);
       const { store } = call.app;
-      return withGuildLock(call, a.guild_id, async () => {
-        const ctx = opContext(call, a.guild_id);
-        const existing = a.key ? store.getManagedMessage(a.guild_id, a.key) : undefined;
-        if (existing && existing.channelId !== ch.id) {
-          throw new StewardError(
-            'conflict',
-            `managed message "${a.key}" lives in another channel (${existing.channelId}); delete it first or use another key`,
-          );
-        }
-        if (existing && (await call.app.adapter.fetchMessage(existing.channelId, existing.messageId))) {
-          const out = await runOperation(ctx, {
-            action: 'edit_message',
-            resourceKind: 'message',
-            resourceKey: a.key,
-            targetId: existing.messageId,
-            summary: `edit managed message ${a.key}`,
-            idempotent: true,
-            run: () => call.app.adapter.editMessage(ch.id, existing.messageId, body),
-          });
-          store.setManagedMessage({
-            guildId: a.guild_id,
-            key: a.key!,
-            channelId: ch.id,
-            messageId: existing.messageId,
-            payloadHash,
-          });
-          return { op_id: out.opId, message_id: existing.messageId, edited: true };
-        }
-        const out = await postWithNonce(ctx, {
+      const ctx = opContext(call, a.guild_id);
+      const existing = a.key ? store.getManagedMessage(a.guild_id, a.key) : undefined;
+      if (existing && existing.channelId !== ch.id) {
+        throw new StewardError(
+          'conflict',
+          `managed message "${a.key}" lives in another channel (${existing.channelId}); delete it first or use another key`,
+        );
+      }
+      if (existing && (await call.app.adapter.fetchMessage(existing.channelId, existing.messageId))) {
+        const out = await runOperation(ctx, {
+          action: 'edit_message',
           resourceKind: 'message',
           resourceKey: a.key,
-          channelId: ch.id,
-          summary: `post message${a.key ? ` ${a.key}` : ''} in #${ch.name}`,
-          body,
-          recordMatch: a.key
-            ? {
-                kind: 'message',
-                key: a.key,
-                channelId: ch.id,
-                payloadHash,
-                fingerprint: messageFingerprint(body),
-              }
-            : undefined,
+          targetId: existing.messageId,
+          summary: `edit managed message ${a.key}`,
+          idempotent: true,
+          run: () => call.app.adapter.editMessage(ch.id, existing.messageId, body),
         });
-        const id = out.result.id;
-        if (a.key)
-          store.setManagedMessage({
-            guildId: a.guild_id,
-            key: a.key,
-            channelId: ch.id,
-            messageId: id,
-            payloadHash,
-          });
-        return { op_id: out.opId, message_id: id, edited: false };
+        store.setManagedMessage({
+          guildId: a.guild_id,
+          key: a.key!,
+          channelId: ch.id,
+          messageId: existing.messageId,
+          payloadHash,
+        });
+        return { op_id: out.opId, message_id: existing.messageId, edited: true };
+      }
+      const out = await postWithNonce(ctx, {
+        resourceKind: 'message',
+        resourceKey: a.key,
+        channelId: ch.id,
+        summary: `post message${a.key ? ` ${a.key}` : ''} in #${ch.name}`,
+        body,
+        recordMatch: a.key
+          ? {
+              kind: 'message',
+              key: a.key,
+              channelId: ch.id,
+              payloadHash,
+              fingerprint: messageFingerprint(body),
+            }
+          : undefined,
       });
+      const id = out.result.id;
+      if (a.key)
+        store.setManagedMessage({
+          guildId: a.guild_id,
+          key: a.key,
+          channelId: ch.id,
+          messageId: id,
+          payloadHash,
+        });
+      return { op_id: out.opId, message_id: id, edited: false };
     },
   }),
 
@@ -327,6 +326,7 @@ export const featureTools = [
     description:
       'Replace the content and embeds of a message the bot posted, by managed key or by channel/message ID. Mentions stay disabled.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       key: z.string().regex(KEY_RE).optional(),
@@ -371,6 +371,7 @@ export const featureTools = [
     title: 'Delete a bot message',
     description: 'Delete a message the bot posted (by managed key or channel/message ID) and forget its key.',
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       key: z.string().regex(KEY_RE).optional(),
@@ -416,6 +417,7 @@ export const featureTools = [
     description:
       'Configure what happens when someone joins: an optional message in a channel (placeholders {user}, {username}, {server}, {member_count}; only the new member is pinged) and optional join roles (never privileged ones). Needs DISCORD_MEMBERS_INTENT=true to run.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       enabled: z.boolean(),
@@ -456,6 +458,7 @@ export const featureTools = [
     description:
       'Add or remove roles on the self-assign allowlist (only these can appear on role panels), and mark staff roles as protected so they can never be self-assigned or given on join. Privileged roles are refused.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       add: z.array(snowflake).max(50).default([]),
@@ -499,6 +502,7 @@ export const featureTools = [
     description:
       'Post (or update in place) a self-role panel: an embed with one button per role, up to 25. Every role must be on the self-role allowlist (pass add_to_allowlist to add safe ones) and below the bot. mode "single" lets a member hold only one of the panel\'s roles.',
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       key: z.string().regex(KEY_RE),
@@ -540,82 +544,79 @@ export const featureTools = [
           );
         }
       }
-      return withGuildLock(call, a.guild_id, async () => {
-        if (a.add_to_allowlist) for (const id of ids) store.addSelfRole(a.guild_id, id);
-        const existing = store.getPanelByKey(a.guild_id, a.key);
-        const panelId = existing?.id ?? newId('rp');
-        const content = {
-          title: a.title,
-          description: a.description ?? null,
-          mode: a.mode,
-          options: a.options.map((o) => ({
-            roleId: o.role_id,
-            label: o.label,
-            ...(o.emoji ? { emoji: o.emoji } : {}),
-            ...(o.style ? { style: o.style } : {}),
-          })),
-        };
-        const body = buildPanelMessage(panelId, content);
-        const ctx = opContext(call, a.guild_id);
-        const live =
-          existing?.messageId && existing.channelId === ch.id
-            ? await call.app.adapter.fetchMessage(existing.channelId, existing.messageId)
-            : null;
-        let messageId: string;
-        let opId: string;
-        if (live) {
-          const out = await runOperation(ctx, {
-            action: 'edit_message',
-            resourceKind: 'role_panel',
-            resourceKey: a.key,
-            targetId: live.id,
-            summary: `update role panel ${a.key}`,
-            idempotent: true,
-            run: () => call.app.adapter.editMessage(ch.id, live.id, body),
-          });
-          messageId = live.id;
-          opId = out.opId;
-        } else {
-          const out = await postWithNonce(ctx, {
-            resourceKind: 'role_panel',
-            resourceKey: a.key,
-            channelId: ch.id,
-            summary: `post role panel ${a.key} in #${ch.name}`,
-            body,
-            recordMatch: {
-              kind: 'panel',
-              key: a.key,
-              channelId: ch.id,
-              fingerprint: messageFingerprint(body),
-              panel: { id: panelId, ...content },
-            },
-          });
-          messageId = out.result.id;
-          opId = out.opId;
-          if (existing?.messageId && existing.channelId !== ch.id) {
-            await runOperation(ctx, {
-              action: 'delete_message',
-              resourceKind: 'role_panel',
-              resourceKey: a.key,
-              targetId: existing.messageId,
-              summary: `remove old role panel ${a.key} message`,
-              idempotent: true,
-              notFoundIsSuccess: true,
-              run: (reason) =>
-                call.app.adapter.deleteMessage(existing.channelId, existing.messageId!, reason),
-            });
-          }
-        }
-        store.upsertPanel({
-          id: panelId,
-          guildId: a.guild_id,
-          key: a.key,
-          channelId: ch.id,
-          messageId,
-          ...content,
+      if (a.add_to_allowlist) for (const id of ids) store.addSelfRole(a.guild_id, id);
+      const existing = store.getPanelByKey(a.guild_id, a.key);
+      const panelId = existing?.id ?? newId('rp');
+      const content = {
+        title: a.title,
+        description: a.description ?? null,
+        mode: a.mode,
+        options: a.options.map((o) => ({
+          roleId: o.role_id,
+          label: o.label,
+          ...(o.emoji ? { emoji: o.emoji } : {}),
+          ...(o.style ? { style: o.style } : {}),
+        })),
+      };
+      const body = buildPanelMessage(panelId, content);
+      const ctx = opContext(call, a.guild_id);
+      const live =
+        existing?.messageId && existing.channelId === ch.id
+          ? await call.app.adapter.fetchMessage(existing.channelId, existing.messageId)
+          : null;
+      let messageId: string;
+      let opId: string;
+      if (live) {
+        const out = await runOperation(ctx, {
+          action: 'edit_message',
+          resourceKind: 'role_panel',
+          resourceKey: a.key,
+          targetId: live.id,
+          summary: `update role panel ${a.key}`,
+          idempotent: true,
+          run: () => call.app.adapter.editMessage(ch.id, live.id, body),
         });
-        return { op_id: opId, panel_key: a.key, message_id: messageId, updated_in_place: !!live };
+        messageId = live.id;
+        opId = out.opId;
+      } else {
+        const out = await postWithNonce(ctx, {
+          resourceKind: 'role_panel',
+          resourceKey: a.key,
+          channelId: ch.id,
+          summary: `post role panel ${a.key} in #${ch.name}`,
+          body,
+          recordMatch: {
+            kind: 'panel',
+            key: a.key,
+            channelId: ch.id,
+            fingerprint: messageFingerprint(body),
+            panel: { id: panelId, ...content },
+          },
+        });
+        messageId = out.result.id;
+        opId = out.opId;
+        if (existing?.messageId && existing.channelId !== ch.id) {
+          await runOperation(ctx, {
+            action: 'delete_message',
+            resourceKind: 'role_panel',
+            resourceKey: a.key,
+            targetId: existing.messageId,
+            summary: `remove old role panel ${a.key} message`,
+            idempotent: true,
+            notFoundIsSuccess: true,
+            run: (reason) => call.app.adapter.deleteMessage(existing.channelId, existing.messageId!, reason),
+          });
+        }
+      }
+      store.upsertPanel({
+        id: panelId,
+        guildId: a.guild_id,
+        key: a.key,
+        channelId: ch.id,
+        messageId,
+        ...content,
       });
+      return { op_id: opId, panel_key: a.key, message_id: messageId, updated_in_place: !!live };
     },
   }),
 
@@ -625,6 +626,7 @@ export const featureTools = [
     description:
       "Delete a role panel's message and stop handling its buttons. Roles members already hold are not removed.",
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({ guild_id: guildIdInput, key: z.string().regex(KEY_RE) }),
     guildOf: (a) => a.guild_id,
     handler: async (a, call) => {
@@ -655,6 +657,7 @@ export const featureTools = [
     description:
       "Create or update a Discord AutoMod rule by key: keyword/regex, spam, keyword presets (profanity, sexual_content, slurs) or mention spam, with block, alert-channel and timeout actions and role/channel exemptions. Discord's own limits apply (6 keyword rules, 1 of each other kind).",
     scope: 'write',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       key: z.string().regex(KEY_RE),
@@ -772,6 +775,7 @@ export const featureTools = [
     title: 'Delete an AutoMod rule',
     description: 'Delete an AutoMod rule. confirm_name must equal its current name.',
     scope: 'destructive',
+    locksGuild: true,
     input: z.object({
       guild_id: guildIdInput,
       rule_id: snowflake,

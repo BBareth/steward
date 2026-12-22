@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- Write and destructive tools now hold the guild lock around the whole call —
+  snapshot, checks and writes — instead of reading a snapshot before waiting
+  for it. A channel another change made private is no longer published again
+  by a waiting read-only update, and two concurrent keyed creates no longer
+  orphan a second channel, role or AutoMod rule. Dashboard prompt tools and
+  read tools stay lock-free, and `apply_plan` keeps its own zero-wait lock.
 - A bot without Administrator can make an existing channel private again:
   overwrite PUTs send the bot's own access first, then restrictive ones, then
   the rest, instead of letting the `@everyone` deny lock the bot out mid-change.

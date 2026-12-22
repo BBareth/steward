@@ -64,6 +64,11 @@ MCP client asks for.
   the server's modes, and each handler checks scope and guild again. A tool
   missing from `tools/list` is unknown to the session; a listed tool still
   cannot run outside its guild allowlist.
+- Write and destructive tools that change guild state take the per-guild lock
+  around the whole handler, after scope, input and guild checks, so their
+  snapshot, pre-checks and writes see one consistent state. Read tools stay
+  lock-free, dashboard prompt tools never wait behind an apply, and
+  `apply_plan` takes the same lock itself with zero wait after its own checks.
 - Bodies are capped at 2 MiB (blueprints are capped at 1 MB of text).
 
 ## Discord connection

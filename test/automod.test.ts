@@ -292,6 +292,32 @@ describe('AutoMod rules the bot cannot read', () => {
     const verify = await env.service.verify(env.guildId, { ...bp, automod: [bp.automod[0]] });
     expect(verify.inSync).toBe(false);
   });
+
+  test('prune.automod warns when the bot lacks Manage Server instead of silently doing nothing', async () => {
+    env = makeEnv();
+    const rule = env.adapter.addAutoModRule({
+      name: 'Spam',
+      triggerType: 3,
+      creatorId: env.adapter.botUserId,
+    });
+    env.store.setMapping(env.guildId, 'automod', 'spam', rule.id, 'created');
+    env.adapter.roles.get(env.adapter.botRoleId)!.permissions =
+      P.ManageRoles | P.ManageChannels | P.ViewChannel | P.SendMessages | P.ReadMessageHistory;
+    const { body } = await env.service.createPlan({
+      guildId: env.guildId,
+      blueprint: { version: 1 },
+      clientId: 't',
+      options: { prune: { automod: true } },
+    });
+    expect(body.warnings).toEqual([
+      expect.objectContaining({
+        code: 'automod_unreadable',
+        message: expect.stringMatching(/Manage Server/),
+      }),
+    ]);
+    expect(body.steps).toEqual([]);
+    expect(env.adapter.automod.has(rule.id)).toBe(true);
+  });
 });
 
 describe('AutoMod deletes and refusals, found in review', () => {

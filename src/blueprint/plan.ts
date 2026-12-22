@@ -1704,6 +1704,12 @@ class Planner {
         });
       }
     }
+    if (prune.automod && this.input.automodRules === null) {
+      this.warn(
+        'automod_unreadable',
+        'prune.automod is set, but the bot lacks Manage Server, so AutoMod rules could not be read and none will be pruned',
+      );
+    }
     if (prune.automod && this.input.automodRules) {
       for (const r of this.input.automodRules) {
         if (inBlueprint('automod', r.id)) continue;

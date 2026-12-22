@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- `prune.automod` now emits a plan warning when the bot lacks Manage Server
+  (AutoMod rules cannot be read) instead of silently doing nothing, and the
+  plan no longer says "Nothing to do: the server already matches the
+  blueprint" in that case.
 - After a crash, `get_apply_status` reports `interrupted` for an interrupted
   plan (with its recorded finish time) instead of `running` from the stale
   persisted result. This also covers plans stored that way by older versions.

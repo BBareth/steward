@@ -103,6 +103,10 @@ separate, explicit choice on the plan:
 | `panels` | Role panels no longer listed |
 | `automod` | AutoMod rules no longer listed that steward created; bound or exported rules someone else made need `prune_unmanaged` |
 
+When the bot lacks Manage Server, AutoMod rules cannot be read, so
+`prune.automod` prunes nothing and the plan warns about it instead of claiming
+the server already matches.
+
 `prune_unmanaged: true` extends pruning to resources steward never managed —
 everything in the server the blueprint does not mention. `@everyone`,
 integration roles, the bot's roles and protected staff roles are never pruned

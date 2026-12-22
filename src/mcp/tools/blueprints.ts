@@ -48,6 +48,7 @@ function planView(record: PlanRecord, body: PlanBody, detail: 'summary' | 'full'
   const blocked = body.steps.filter((s) => s.blocked);
   const destructive = body.steps.filter((s) => s.destructive);
   const nothing = body.steps.length === 0;
+  const pruneAutomodUnread = body.options.prune.automod && !body.readsAutomod;
   return {
     plan_id: record.id,
     guild: { id: body.guildId, name: body.guildName },
@@ -64,7 +65,9 @@ function planView(record: PlanRecord, body: PlanBody, detail: 'summary' | 'full'
     steps: detail === 'full' ? body.steps.slice(0, limit) : body.steps.slice(0, limit).map(line),
     more_steps: Math.max(0, body.steps.length - limit) || undefined,
     next: nothing
-      ? 'Nothing to do: the server already matches the blueprint.'
+      ? pruneAutomodUnread
+        ? 'AutoMod rules were not pruned: the bot lacks Manage Server, so they could not be read. Grant it and plan again to prune rules.'
+        : 'Nothing to do: the server already matches the blueprint.'
       : `Review the steps, then call apply_plan with plan_id "${record.id}" and guild_id before ${record.expiresAt}.${
           blocked.length
             ? ' Blocked steps will not run; fix them and re-plan, or pass accept_blocked: true.'

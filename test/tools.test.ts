@@ -705,3 +705,22 @@ describe('map_resource and uncertain creates', () => {
     expect(next.body.steps).toEqual([]);
   });
 });
+
+describe('plan warnings', () => {
+  test('prune.automod without Manage Server warns and does not say nothing to do', async () => {
+    running = await startServer(
+      {},
+      makeEnv({ botPermissions: MemoryDiscordAdapter.EVERYTHING_BUT_ADMIN & ~P.ManageGuild }),
+    );
+    const client = await connect(running.url, FULL_TOKEN);
+    const r = await call<{ warnings: string[]; next: string; steps: unknown[] }>(client, 'plan_blueprint', {
+      guild_id: running.env.guildId,
+      blueprint: { version: 1 },
+      prune: { automod: true },
+    });
+    expect(r.isError).toBe(false);
+    expect(r.data.warnings.join(' ')).toMatch(/Manage Server/);
+    expect(r.data.next).not.toMatch(/Nothing to do/);
+    expect(r.data.steps).toEqual([]);
+  });
+});
